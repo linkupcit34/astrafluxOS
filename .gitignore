@@ -1,0 +1,22 @@
+# Build artifacts
+*.o
+*.elf
+*.tmp
+*.iso
+astflux/build/isofiles/
+
+# Logs and debug info
+*.log
+*.txt
+symbols.txt
+symbols_objdump.txt
+
+# VS Code / IDE settings
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS specific
+Thumbs.db
+Desktop.ini
