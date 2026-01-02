@@ -18,22 +18,27 @@ ASM_SOURCES := astflux/kernel/arch/x86_64/boot.s \
                astflux/kernel/arch/x86_64/idt_stubs.s \
                astflux/kernel/arch/x86_64/syscall_entry.s
 C_SOURCES := astflux/kernel/kernel.c \
-             astflux/kernel/log.c \
-             astflux/kernel/mm/pmm.c \
-             astflux/kernel/mm/vmm.c \
-             astflux/kernel/mm/heap.c \
-             astflux/kernel/task.c \
-             astflux/kernel/syscall.c \
-             astflux/kernel/elf.c \
+            astflux/kernel/log.c \
+            astflux/kernel/mm/pmm.c \
+            astflux/kernel/mm/vmm.c \
+            astflux/kernel/mm/heap.c \
+            astflux/kernel/task.c \
+            astflux/kernel/syscall.c \
+            astflux/kernel/signal.c \
+            astflux/kernel/elf.c \
              astflux/kernel/fs/vfs.c \
              astflux/kernel/fs/ramfs.c \
+             astflux/kernel/fs/pipe.c \
              astflux/kernel/drivers/timer.c \
              astflux/kernel/drivers/keyboard.c \
              astflux/kernel/drivers/serial.c \
              astflux/kernel/arch/x86_64/idt.c \
              astflux/kernel/lib/string.c \
              astflux/kernel/lib/stdio.c \
-             astflux/kernel/drivers/video/vga.c
+             astflux/kernel/drivers/video/vga.c \
+             astflux/kernel/tty.c \
+             astflux/kernel/console.c \
+             astflux/kernel/pty.c
 
 # Generate object file names
 ASM_OBJECTS := $(ASM_SOURCES:.s=.o)

@@ -27,8 +27,12 @@ static inline void sti(void) {
 
 static inline uint64_t read_rflags(void) {
     uint64_t rflags;
-    __asm__ volatile("pushfq; popq %0" : "=rm"(rflags));
+    __asm__ volatile("pushfq; popq %0" : "=r"(rflags));
     return rflags;
+}
+
+static inline void write_rflags(uint64_t rflags) {
+    __asm__ volatile("pushq %0; popfq" : : "r"(rflags));
 }
 
 #endif

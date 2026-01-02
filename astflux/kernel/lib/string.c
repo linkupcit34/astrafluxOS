@@ -42,48 +42,68 @@ char* strncpy(char* dest, const char* src, size_t n) {
     return dest;
 }
 
+char* strcpy(char* dest, const char* src) {
+    char* d = dest;
+    while ((*d++ = *src++));
+    return dest;
+}
+
+char* strrchr(const char* str, int c) {
+    char* last = NULL;
+    while (*str) {
+        if (*str == (char)c) last = (char*)str;
+        str++;
+    }
+    if (c == '\0') return (char*)str;
+    return last;
+}
+
 static char* strtok_saved_ptr = NULL;
 
 char* strtok(char* str, const char* delim) {
-    if (str) strtok_saved_ptr = str;
-    if (!strtok_saved_ptr) return NULL;
+    return strtok_r(str, delim, &strtok_saved_ptr);
+}
+
+char* strtok_r(char* str, const char* delim, char** saveptr) {
+    if (str) *saveptr = str;
+    if (!*saveptr) return NULL;
 
     // Skip leading delimiters
-    while (*strtok_saved_ptr) {
+    while (**saveptr) {
         int is_delim = 0;
         for (const char* d = delim; *d; d++) {
-            if (*strtok_saved_ptr == *d) {
+            if (**saveptr == *d) {
                 is_delim = 1;
                 break;
             }
         }
         if (!is_delim) break;
-        strtok_saved_ptr++;
+        (*saveptr)++;
     }
 
-    if (!*strtok_saved_ptr) {
-        strtok_saved_ptr = NULL;
+    if (!**saveptr) {
+        *saveptr = NULL;
         return NULL;
     }
 
-    char* start = strtok_saved_ptr;
-    while (*strtok_saved_ptr) {
+    char* start = *saveptr;
+    while (**saveptr) {
         int is_delim = 0;
         for (const char* d = delim; *d; d++) {
-            if (*strtok_saved_ptr == *d) {
+            if (**saveptr == *d) {
                 is_delim = 1;
                 break;
             }
         }
         if (is_delim) {
-            *strtok_saved_ptr = '\0';
-            strtok_saved_ptr++;
+            **saveptr = '\0';
+            (*saveptr)++;
             return start;
         }
-        strtok_saved_ptr++;
+        (*saveptr)++;
     }
 
-    strtok_saved_ptr = NULL;
+    *saveptr = NULL;
     return start;
 }
 
@@ -96,19 +116,20 @@ char* itoa(int64_t value, char* str, int base) {
     char* ptr = str;
     char* ptr1 = str;
     char tmp_char;
-    int64_t tmp_value;
+    uint64_t u_value;
 
     if (value < 0 && base == 10) {
-        value = -value;
         *ptr++ = '-';
         ptr1++;
+        u_value = (uint64_t)-(value + 1) + 1; // Safely handle INT64_MIN
+    } else {
+        u_value = (uint64_t)value;
     }
 
     do {
-        tmp_value = value;
-        value /= base;
-        *ptr++ = "0123456789abcdefghijklmnopqrstuvwxyz"[tmp_value - value * base];
-    } while (value);
+        *ptr++ = "0123456789abcdefghijklmnopqrstuvwxyz"[u_value % base];
+        u_value /= base;
+    } while (u_value);
 
     *ptr-- = '\0';
     while (ptr1 < ptr) {
@@ -128,12 +149,10 @@ char* utoa(uint64_t value, char* str, int base) {
     char* ptr = str;
     char* ptr1 = str;
     char tmp_char;
-    uint64_t tmp_value;
 
     do {
-        tmp_value = value;
+        *ptr++ = "0123456789abcdefghijklmnopqrstuvwxyz"[value % base];
         value /= base;
-        *ptr++ = "0123456789abcdefghijklmnopqrstuvwxyz"[tmp_value - value * base];
     } while (value);
 
     *ptr-- = '\0';

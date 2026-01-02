@@ -2,8 +2,12 @@
 #include "arch/x86_64/idt.h"
 #include "lib/io.h"
 #include "log.h"
+#include "tty.h"
+#include "console.h"
 
 #define KBD_DATA_PORT 0x60
+
+static bool alt_pressed = false;
 
 static const char kbd_us[128] = {
     0,  27, '1', '2', '3', '4', '5', '6', '7', '8',	/* 9 */
@@ -44,16 +48,53 @@ static const char kbd_us[128] = {
     0,	/* All other keys are undefined */
 };
 
+#define KBD_BUFFER_SIZE 256
+static char kbd_buffer[KBD_BUFFER_SIZE];
+static int kbd_head = 0;
+static int kbd_tail = 0;
+
 static void keyboard_callback(interrupt_frame_t* frame) {
     uint8_t scancode = inb(KBD_DATA_PORT);
 
-    // Only handle key press (ignore release for now, bit 7 is set on release)
+    // Track Alt key
+    if (scancode == 0x38) { // Alt press
+        alt_pressed = true;
+        return;
+    } else if (scancode == 0xB8) { // Alt release
+        alt_pressed = false;
+        return;
+    }
+
+    // Handle key press (bit 7 is 0)
     if (!(scancode & 0x80)) {
+        // Handle VT switching: Alt + F1-F4
+        if (alt_pressed && scancode >= 0x3B && scancode <= 0x3E) {
+            console_switch(scancode - 0x3B);
+            return;
+        }
+
         char c = kbd_us[scancode];
         if (c) {
-            log_info("Key pressed: %c (scancode: 0x%x)", c, scancode);
+            if (console_tty) {
+                tty_input_char(console_tty, c);
+            } else {
+                // Fallback to internal buffer if TTY not ready
+                int next = (kbd_head + 1) % KBD_BUFFER_SIZE;
+                if (next != kbd_tail) {
+                    kbd_buffer[kbd_head] = c;
+                    kbd_head = next;
+                }
+            }
         }
     }
+}
+
+char keyboard_get_char(void) {
+    if (kbd_head == kbd_tail) return 0;
+    
+    char c = kbd_buffer[kbd_tail];
+    kbd_tail = (kbd_tail + 1) % KBD_BUFFER_SIZE;
+    return c;
 }
 
 void keyboard_init(void) {

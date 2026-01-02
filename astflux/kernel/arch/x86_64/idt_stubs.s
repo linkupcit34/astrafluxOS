@@ -28,10 +28,22 @@ exception_common_stub:
     push %r9
     push %r10
     push %r11
+    push %rbx
+    push %rbp
+    push %r12
+    push %r13
+    push %r14
+    push %r15
 
     mov %rsp, %rdi     /* First argument: pointer to frame */
     call exception_handler
 
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %rbp
+    pop %rbx
     pop %r11
     pop %r10
     pop %r9
@@ -103,11 +115,23 @@ irq_common_stub:
     push %r9
     push %r10
     push %r11
+    push %rbx
+    push %rbp
+    push %r12
+    push %r13
+    push %r14
+    push %r15
 
     mov %rsp, %rdi     /* First argument: pointer to frame */
     call irq_handler
     mov %rax, %rsp     /* Use returned RSP for task switching */
 
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %rbp
+    pop %rbx
     pop %r11
     pop %r10
     pop %r9

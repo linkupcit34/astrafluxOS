@@ -6,6 +6,6 @@
 /**
  * @brief Creates a new RAMFS root node.
  */
-vfs_node_t* ramfs_create(void);
+vfs_node_t* ramfs_create_root(void);
 
 #endif

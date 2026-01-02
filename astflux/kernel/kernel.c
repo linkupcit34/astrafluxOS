@@ -6,10 +6,16 @@
 #include "mm/heap.h"
 #include "task.h"
 #include "syscall.h"
+#include "elf.h"
 #include "fs/vfs.h"
+#include "tty.h"
+#include "console.h"
+#include "pty.h"
 #include "drivers/timer.h"
 #include "drivers/keyboard.h"
 #include "drivers/serial.h"
+#include "lib/string.h"
+#include "lib/io.h"
 #include "log.h"
 
 /* Multiboot 1 structures */
@@ -84,6 +90,108 @@ void test_task_b() {
     }
 }
 
+void test_vfs() {
+    log_info("VFS Test: Starting...");
+
+    // 1. List root directory
+    int fd = vfs_open("/", 0);
+    if (fd < 0) {
+        log_error("VFS Test: Failed to open root directory");
+        return;
+    }
+
+    log_info("VFS Test: Root directory entries:");
+    vfs_dirent_t de;
+    int i = 0;
+    while (vfs_readdir(fd, i++, &de) == 0) {
+        log_info("  - %s (inode: %d, type: %s)", 
+            de.name, de.inode_num, 
+            de.type == VFS_DIRECTORY ? "DIR" : "FILE");
+    }
+    vfs_close(fd);
+
+    // 2. Create a directory
+    if (vfs_mkdir("/test_dir") == 0) {
+        log_info("VFS Test: Created /test_dir");
+    } else {
+        log_error("VFS Test: Failed to create /test_dir");
+    }
+
+    // 3. Create a file in the new directory
+    if (vfs_create("/test_dir/hello.txt") == 0) {
+        log_info("VFS Test: Created /test_dir/hello.txt");
+    } else {
+        log_error("VFS Test: Failed to create /test_dir/hello.txt");
+    }
+
+    // 4. Write to the file
+    int file_fd = vfs_open("/test_dir/hello.txt", 0);
+    if (file_fd >= 0) {
+        const char* msg = "Hello VFS World!";
+        vfs_write(file_fd, msg, strlen(msg));
+        log_info("VFS Test: Written to /test_dir/hello.txt");
+        vfs_close(file_fd);
+    } else {
+        log_error("VFS Test: Failed to open /test_dir/hello.txt for writing");
+    }
+
+    // 5. Read from the file
+    file_fd = vfs_open("/test_dir/hello.txt", 0);
+    if (file_fd >= 0) {
+        char buf[64];
+        memset(buf, 0, sizeof(buf));
+        size_t bytes = vfs_read(file_fd, buf, sizeof(buf) - 1);
+        log_info("VFS Test: Read from /test_dir/hello.txt: '%s' (%d bytes)", buf, bytes);
+        vfs_close(file_fd);
+    } else {
+        log_error("VFS Test: Failed to open /test_dir/hello.txt for reading");
+    }
+
+    // 6. Stat the file
+    vfs_stat_t st;
+    if (vfs_stat("/test_dir/hello.txt", &st) == 0) {
+        log_info("VFS Test: Stat /test_dir/hello.txt: size=%d, inode=%d, type=%d", 
+            st.size, st.inode_num, st.type);
+    }
+
+    log_info("VFS Test: Completed successfully");
+}
+
+void test_task_function() {
+    log_info("Test Task: Started, PID %d", task_get_current()->id);
+    for(int i = 0; i < 3; i++) {
+        log_info("Test Task: Iteration %d", i);
+        task_yield();
+    }
+    log_info("Test Task: Exiting with code 42");
+    task_exit(42);
+}
+
+#include "fs/pipe.h"
+#include "log.h"
+
+void test_pipe() {
+    int fds[2];
+    if (sys_pipe(fds) < 0) {
+        log_error("Pipe Test: Failed to create pipe");
+        return;
+    }
+
+    log_info("Pipe Test: Created pipe, FDs: %d, %d", fds[0], fds[1]);
+
+    char* msg = "Hello from Pipe!";
+    vfs_write(fds[1], msg, strlen(msg) + 1);
+    log_info("Pipe Test: Written to pipe");
+
+    char buf[32];
+    vfs_read(fds[0], buf, 32);
+    log_info("Pipe Test: Read from pipe: %s", buf);
+
+    vfs_close(fds[0]);
+    vfs_close(fds[1]);
+    log_info("Pipe Test: Completed successfully");
+}
+
 void kernel_main(uint64_t magic, uint64_t addr) {
     /* Initialize Serial for early debugging */
     serial_init();
@@ -93,6 +201,9 @@ void kernel_main(uint64_t magic, uint64_t addr) {
     gdt_ptr.limit = (uint16_t)((uint64_t)&gdt64_end - (uint64_t)&gdt64 - 1);
     gdt_ptr.base = (uint64_t)&gdt64;
     load_gdt(&gdt_ptr);
+
+    /* Initialize IDT early to catch exceptions */
+    idt_init();
 
     /* Initialize Logger and VGA */
     log_init();
@@ -106,9 +217,11 @@ void kernel_main(uint64_t magic, uint64_t addr) {
     if (magic == 0x2BADB002) {
         log_info("Multiboot 1 detected, magic: 0x%lx, addr: 0x%lx", magic, addr);
         multiboot_info_t* mbi = (multiboot_info_t*)addr;
+        log_info("MBI Flags: 0x%x", mbi->flags);
         mem_upper = mbi->mem_upper;
         mmap_addr = (void*)(uint64_t)mbi->mmap_addr;
         mmap_length = mbi->mmap_length;
+        log_info("Mmap Addr: 0x%lx, Mmap Length: %d", (uint64_t)mmap_addr, mmap_length);
     } else if (magic == 0x36d76289) {
         log_info("Multiboot 2 detected, magic: 0x%lx, addr: 0x%lx", magic, addr);
         struct multiboot2_tag* tag;
@@ -144,6 +257,7 @@ void kernel_main(uint64_t magic, uint64_t addr) {
             multiboot_mmap_entry_t* entry = (multiboot_mmap_entry_t*)mmap_addr;
             while ((uint64_t)entry < (uint64_t)mmap_addr + mmap_length) {
                 if (entry->type == 1) { // Available
+                    log_info("Available region: 0x%lx - 0x%lx", entry->addr, entry->addr + entry->len);
                     for (uint64_t a = entry->addr; a < entry->addr + entry->len; a += 4096) {
                         pmm_mark_free(a);
                     }
@@ -165,26 +279,31 @@ void kernel_main(uint64_t magic, uint64_t addr) {
         }
     }
 
-    /* Reserve kernel memory and bitmap */
+    // Reserve kernel memory
+    for (uint64_t a = 0; a < (uint64_t)&kernel_end; a += 4096) {
+        pmm_mark_used(a);
+    }
+    // Reserve bitmap and ref_counts memory
     uint64_t bitmap_size = (mem_size / 4096 + 7) / 8;
-    for (uint64_t a = (uint64_t)&kernel_start; a < (uint64_t)bitmap_addr + bitmap_size; a += 4096) {
+    uint64_t ref_counts_size = (mem_size / 4096) * sizeof(uint16_t);
+    uint64_t total_pmm_meta_size = bitmap_size + ref_counts_size;
+    for (uint64_t a = (uint64_t)bitmap_addr; a < (uint64_t)bitmap_addr + total_pmm_meta_size; a += 4096) {
         pmm_mark_used(a);
     }
 
-    /* Initialize Virtual Memory Manager */
     vmm_init();
-
-    /* Initialize Heap */
     heap_init();
 
     /* Initialize VFS - now it can use kmalloc safely */
     vfs_init();
 
-    /* Initialize IDT */
-    idt_init();
-    pmm_mark_used((uint64_t)&idt);
+    /* Initialize TTY/Console */
+    console_init();
+    pty_init_system(); // Create multiple PTY pairs
 
     log_info("Memory and Core systems initialized");
+    log_info("Kernel start: 0x%lx, end: 0x%lx", (uint64_t)&kernel_start, (uint64_t)&kernel_end);
+    log_info("GDT base: 0x%lx, IDT base: 0x%lx", (uint64_t)&gdt64, (uint64_t)&idt);
 
     /* Initialize Multitasking */
     task_init();
@@ -192,20 +311,60 @@ void kernel_main(uint64_t magic, uint64_t addr) {
     /* Initialize Syscalls */
     syscall_init();
 
+    /* Test VFS */
+    test_vfs();
+
+    /* Test Pipe */
+    test_pipe();
+
     /* Initialize Drivers */
     timer_init(100);
     keyboard_init();
 
     log_info("AstraFlux OS: Kernel initialized successfully");
     
-    /* Enable interrupts */
-    __asm__ volatile("sti");
+    /* Create some test tasks */
+    // task_create(test_task_a);
+    // task_create(test_task_b);
+    
+    /* Enable Interrupts */
+    log_info("Kernel: Enabling interrupts...");
+    sti();
 
-    /* Create test tasks */
-    task_create(test_task_a);
-    task_create(test_task_b);
+    /* Load init process */
+    log_info("Kernel: Loading processes on VTs...");
+    
+    task_t* init_task = elf_load_task("/bin/init");
+    if (init_task) {
+        task_setup_standard_fds(init_task, "/dev/tty0");
+    } else {
+        log_error("Kernel: Failed to load /bin/init");
+    }
 
-    while(1) {
-        __asm__ volatile("hlt");
+    // Start a second shell on tty1
+    task_t* shell2 = elf_load_task("/bin/shell");
+    if (shell2) {
+        task_setup_standard_fds(shell2, "/dev/tty1");
+    }
+    
+    // Start a third shell on tty2
+    task_t* shell3 = elf_load_task("/bin/shell");
+    if (shell3) {
+        task_setup_standard_fds(shell3, "/dev/tty2");
+    }
+
+    // Process Lifecycle Test
+    log_info("Kernel: Starting Lifecycle Test...");
+    task_create(test_task_function);
+    
+    int status = 0;
+    int reaped_pid = task_wait(-1, &status);
+    log_info("Kernel: Reaped PID %d with status %d", reaped_pid, status);
+    log_info("Kernel: Lifecycle Test Completed.");
+
+    /* Main loop */
+    log_info("Kernel: Initialization complete. Entering idle loop.");
+    while (1) {
+        task_yield();
     }
 }

@@ -39,6 +39,22 @@ static void log_print_prefix(log_level_t level) {
     vga_set_color(VGA_COLOR_WHITE, VGA_COLOR_BLACK);
 }
 
+static void log_lock_acquire() {
+    // Note: In a real kernel we would save the RFLAGS and restore them
+    // For now, we just cli/sti if we are sure we want them enabled.
+    // But a better way is to check if they were enabled.
+    __asm__ volatile("cli");
+    spin_lock(&log_lock);
+}
+
+static void log_lock_release() {
+    spin_unlock(&log_lock);
+    // Only enable if they were supposed to be enabled?
+    // For simplicity in this kernel, we only enable after kernel_main is ready.
+    // But since log_info is used everywhere, let's just NOT sti() here
+    // and let kernel_main handle it.
+}
+
 void log_info(const char* fmt, ...) {
     char buf[1024];
     va_list args;
@@ -46,6 +62,7 @@ void log_info(const char* fmt, ...) {
     vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
 
+    uint64_t rflags = read_rflags();
     cli();
     spin_lock(&log_lock);
     log_print_prefix(LOG_LEVEL_INFO);
@@ -54,7 +71,7 @@ void log_info(const char* fmt, ...) {
     serial_puts(buf);
     serial_putc('\n');
     spin_unlock(&log_lock);
-    sti();
+    write_rflags(rflags);
 }
 
 void log_warn(const char* fmt, ...) {
@@ -64,6 +81,7 @@ void log_warn(const char* fmt, ...) {
     vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
 
+    uint64_t rflags = read_rflags();
     cli();
     spin_lock(&log_lock);
     log_print_prefix(LOG_LEVEL_WARN);
@@ -72,7 +90,7 @@ void log_warn(const char* fmt, ...) {
     serial_puts(buf);
     serial_putc('\n');
     spin_unlock(&log_lock);
-    sti();
+    write_rflags(rflags);
 }
 
 void log_error(const char* fmt, ...) {
@@ -82,6 +100,7 @@ void log_error(const char* fmt, ...) {
     vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
 
+    uint64_t rflags = read_rflags();
     cli();
     spin_lock(&log_lock);
     log_print_prefix(LOG_LEVEL_ERROR);
@@ -90,7 +109,7 @@ void log_error(const char* fmt, ...) {
     serial_puts(buf);
     serial_putc('\n');
     spin_unlock(&log_lock);
-    sti();
+    write_rflags(rflags);
 }
 
 void log_debug(const char* fmt, ...) {
@@ -100,6 +119,7 @@ void log_debug(const char* fmt, ...) {
     vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
 
+    uint64_t rflags = read_rflags();
     cli();
     spin_lock(&log_lock);
     log_print_prefix(LOG_LEVEL_DEBUG);
@@ -108,5 +128,5 @@ void log_debug(const char* fmt, ...) {
     serial_puts(buf);
     serial_putc('\n');
     spin_unlock(&log_lock);
-    sti();
+    write_rflags(rflags);
 }

@@ -52,6 +52,17 @@ typedef struct {
  * @param path Path to the ELF file.
  * @return 0 on success, -1 on failure.
  */
+#include "task.h"
+
 int elf_load(const char* path);
+task_t* elf_load_task(const char* path);
+
+/**
+ * @brief Replaces the current process image with a new ELF executable.
+ * @param path Path to the ELF file.
+ * @param argv NULL-terminated array of arguments.
+ * @return Does not return on success, -1 on failure.
+ */
+int elf_exec(const char* path, char* const argv[]);
 
 #endif

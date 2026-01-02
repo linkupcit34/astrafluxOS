@@ -1,7 +1,9 @@
 #include "idt.h"
+#include "mm/vmm.h"
 #include "lib/io.h"
 #include "log.h"
 #include "task.h"
+#include "signal.h"
 
 struct idt_entry idt[256];
 static struct idt_ptr idtp;
@@ -47,8 +49,23 @@ extern void asm_irq15(void);
 /* interrupt_frame_t is defined in idt.h */
 
 void exception_handler(interrupt_frame_t* frame) {
-    log_error("Exception: %d, Error Code: %d", frame->int_no, frame->err_code);
+    if (frame->int_no == 14) {
+        uint64_t cr2;
+        __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
+        if (vmm_handle_page_fault(cr2, frame->err_code) == 0) {
+            return; // COW handled successfully
+        }
+    }
+
+    cli();
+    log_error("Exception: %d, Error Code: %d", (int)frame->int_no, (int)frame->err_code);
     log_error("RIP: 0x%lx, CS: 0x%lx, RFLAGS: 0x%lx", frame->rip, frame->cs, frame->rflags);
+    log_error("RSP: 0x%lx, SS: 0x%lx", frame->rsp, frame->ss);
+    
+    // Dump some registers
+    log_error("RAX: 0x%lx, RCX: 0x%lx, RDX: 0x%lx", frame->rax, frame->rcx, frame->rdx);
+    log_error("RDI: 0x%lx, RSI: 0x%lx", frame->rdi, frame->rsi);
+
     while (1) __asm__("hlt");
 }
 
@@ -79,6 +96,12 @@ uint64_t irq_handler(interrupt_frame_t* frame) {
             rsp = schedule(rsp);
         }
     }
+
+    // Handle signals before returning to user space
+    if ((frame->cs & 0x3) == 3) {
+        signal_handle_pending();
+    }
+
     return rsp;
 }
 
