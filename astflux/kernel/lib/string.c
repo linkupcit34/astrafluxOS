@@ -48,6 +48,15 @@ char* strcpy(char* dest, const char* src) {
     return dest;
 }
 
+char* strchr(const char* str, int c) {
+    while (*str) {
+        if (*str == (char)c) return (char*)str;
+        str++;
+    }
+    if (c == '\0') return (char*)str;
+    return NULL;
+}
+
 char* strrchr(const char* str, int c) {
     char* last = NULL;
     while (*str) {
@@ -138,6 +147,13 @@ char* itoa(int64_t value, char* str, int base) {
         *ptr1++ = tmp_char;
     }
     return str;
+}
+
+char* strcat(char* dest, const char* src) {
+    char* d = dest;
+    while (*d) d++;
+    while ((*d++ = *src++));
+    return dest;
 }
 
 char* utoa(uint64_t value, char* str, int base) {

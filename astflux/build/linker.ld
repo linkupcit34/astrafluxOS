@@ -33,5 +33,6 @@ SECTIONS
     /DISCARD/ : {
         *(.comment)
         *(.reloc)
+        *(.debug*)
     }
 }

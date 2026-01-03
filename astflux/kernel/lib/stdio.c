@@ -16,6 +16,19 @@ int vsnprintf(char* str, size_t size, const char* format, va_list arg) {
         if (*f == '%') {
             f++;
             int is_long = 0;
+            int width = 0;
+            int zero_pad = 0;
+
+            // Simple width and zero padding support
+            if (*f == '0') {
+                zero_pad = 1;
+                f++;
+            }
+            while (*f >= '0' && *f <= '9') {
+                width = width * 10 + (*f - '0');
+                f++;
+            }
+
             if (*f == 'l') {
                 is_long = 1;
                 f++;
@@ -42,6 +55,13 @@ int vsnprintf(char* str, size_t size, const char* format, va_list arg) {
                         itoa(va_arg(arg, int64_t), buf, 10);
                     else
                         itoa(va_arg(arg, int), buf, 10);
+                    
+                    int len = strlen(buf);
+                    while (len < width && (ptr < end)) {
+                        *ptr++ = zero_pad ? '0' : ' ';
+                        len++;
+                    }
+                    
                     char* b = buf;
                     while (*b && (ptr < end)) *ptr++ = *b++;
                     break;
@@ -52,6 +72,13 @@ int vsnprintf(char* str, size_t size, const char* format, va_list arg) {
                         utoa(va_arg(arg, uint64_t), buf, 16);
                     else
                         utoa(va_arg(arg, unsigned int), buf, 16);
+                    
+                    int len = strlen(buf);
+                    while (len < width && (ptr < end)) {
+                        *ptr++ = zero_pad ? '0' : ' ';
+                        len++;
+                    }
+                    
                     char* b = buf;
                     while (*b && (ptr < end)) *ptr++ = *b++;
                     break;
@@ -111,6 +138,14 @@ int snprintf(char* str, size_t size, const char* format, ...) {
     va_list arg;
     va_start(arg, format);
     int done = vsnprintf(str, size, format, arg);
+    va_end(arg);
+    return done;
+}
+
+int ksprintf(char* str, const char* format, ...) {
+    va_list arg;
+    va_start(arg, format);
+    int done = vsprintf(str, format, arg);
     va_end(arg);
     return done;
 }

@@ -73,6 +73,11 @@ void vmm_destroy_address_space(uint64_t* pml4);
 int vmm_is_mapped(uint64_t* pml4, uint64_t virt);
 
 /**
+ * @brief Returns the physical address for a given virtual address.
+ */
+uint64_t vmm_get_phys(uint64_t* pml4, uint64_t virt);
+
+/**
  * @brief Clones an address space.
  */
 uint64_t* vmm_clone_address_space(uint64_t* src_pml4);

@@ -4,9 +4,14 @@
 #include "task.h"
 #include "elf.h"
 #include "log.h"
+#include "lib/string.h"
 #include "signal.h"
-#include "drivers/keyboard.h"
+#include "tty.h"
 #include "drivers/video/vga.h"
+#include "drivers/video/fb.h"
+#include "mm/shm.h"
+#include "mm/pmm.h"
+#include "ipc.h"
 
 #define MSR_EFER    0xC0000080
 #define MSR_STAR    0xC0000081
@@ -32,13 +37,6 @@ void syscall_init(void) {
     uint64_t efer = rdmsr(MSR_EFER);
     wrmsr(MSR_EFER, efer | 1);
 
-    // STAR: CS/SS for syscall and sysret
-    // [63:48] User CS/SS base: User Code = (base + 16), User Data = (base + 8)
-    // [47:32] Kernel CS/SS base: Kernel Code = base, Kernel Data = (base + 8)
-    // Our GDT: 0x08 Kernel Code, 0x10 Kernel Data, 0x18 User Data, 0x20 User Code
-    // For SYSRET to work with our GDT, base must be 0x10.
-    // Kernel Code = 0x08, Kernel Data = 0x10.
-    // User Code = 0x10 + 16 = 0x20, User Data = 0x10 + 8 = 0x18.
     uint64_t star = ((uint64_t)0x10 << 48) | ((uint64_t)0x08 << 32);
     wrmsr(MSR_STAR, star);
 
@@ -46,7 +44,6 @@ void syscall_init(void) {
     wrmsr(MSR_LSTAR, (uint64_t)syscall_entry);
 
     // SFMASK: RFLAGS mask (interrupts disabled during syscall entry)
-    // 0x200 is IF (Interrupt Flag)
     wrmsr(MSR_SFMASK, 0x200);
 
     log_info("Syscall: MSR registers configured");
@@ -65,7 +62,6 @@ uint64_t syscall_handler(syscall_regs_t* regs) {
             int fd = (int)regs->rdi;
             uint8_t* buf = (uint8_t*)regs->rsi;
             size_t size = (size_t)regs->rdx;
-
             ret = vfs_write(fd, buf, size);
             break;
         }
@@ -85,7 +81,6 @@ uint64_t syscall_handler(syscall_regs_t* regs) {
             int fd = (int)regs->rdi;
             uint8_t* buf = (uint8_t*)regs->rsi;
             size_t size = (size_t)regs->rdx;
-
             ret = vfs_read(fd, buf, size);
             break;
         }
@@ -180,14 +175,145 @@ uint64_t syscall_handler(syscall_regs_t* regs) {
             ret = vfs_dup2(oldfd, newfd);
             break;
         }
+        case 21: { // fb_get_info(info)
+            fb_info_t* info = (fb_info_t*)regs->rdi;
+            ret = sys_fb_get_info(info);
+            break;
+        }
+        case 22: { // shmget(key, size, flags)
+            int key = (int)regs->rdi;
+            size_t size = (size_t)regs->rsi;
+            int flags = (int)regs->rdx;
+            ret = sys_shmget(key, size, flags);
+            break;
+        }
+        case 23: { // shmat(shmid, addr, flags)
+            int shmid = (int)regs->rdi;
+            void* addr = (void*)regs->rsi;
+            int flags = (int)regs->rdx;
+            ret = (uint64_t)sys_shmat(shmid, addr, flags);
+            break;
+        }
+        case 24: { // shmdt(addr)
+            void* addr = (void*)regs->rdi;
+            ret = sys_shmdt(addr);
+            break;
+        }
+        case 25: { // shmctl(shmid, cmd, buf)
+            int shmid = (int)regs->rdi;
+            int cmd = (int)regs->rsi;
+            void* buf = (void*)regs->rdx;
+            ret = sys_shmctl(shmid, cmd, buf);
+            break;
+        }
+        case 26: { // msg_send(dest_pid, msg)
+            uint32_t dest_pid = (uint32_t)regs->rdi;
+            ipc_msg_t* msg = (ipc_msg_t*)regs->rsi;
+            task_t* target = task_get_by_id(dest_pid);
+            if (!target) {
+                ret = -1;
+            } else if (target->msg_count >= MAX_TASK_MESSAGES) {
+                ret = -2;
+            } else {
+                target->msg_queue[target->msg_tail] = *msg;
+                target->msg_queue[target->msg_tail].sender_id = current->id;
+                target->msg_tail = (target->msg_tail + 1) % MAX_TASK_MESSAGES;
+                target->msg_count++;
+                task_wakeup(&target->msg_wait);
+                ret = 0;
+            }
+            break;
+        }
+        case 27: { // получить сообщение IPC (msg_recv)
+            ipc_msg_t* msg = (ipc_msg_t*)regs->rdi;
+            int block = (int)regs->rsi;
+            while (current->msg_count == 0) {
+                if (!block) {
+                    ret = -1;
+                    goto out_signals;
+                }
+                task_sleep(&current->msg_wait);
+            }
+            *msg = current->msg_queue[current->msg_head];
+            current->msg_head = (current->msg_head + 1) % MAX_TASK_MESSAGES;
+            current->msg_count--;
+            ret = 0;
+            break;
+        }
+        case 28: { // получить PID по имени процесса
+            const char* name = (const char*)regs->rdi;
+            task_t* task = task_get_by_name(name);
+            ret = task ? task->id : (uint64_t)-1;
+            break;
+        }
+        case 29: { // получить текущий каталог (getcwd)
+            char* buf = (char*)regs->rdi;
+            size_t size = (size_t)regs->rsi;
+            if (!buf) {
+                ret = (uint64_t)-1;
+            } else {
+                strncpy(buf, current->cwd, size);
+                ret = 0;
+            }
+            break;
+        }
+        case 30: { // изменить границу кучи процесса (brk)
+            ret = sys_brk(regs->rdi);
+            break;
+        }
+        case 31: { // установить процесс в качестве foreground для TTY
+            uint32_t pid = (uint32_t)regs->rdi;
+            task_t* target = task_get_by_id(pid);
+            if (target && current->controlling_tty) {
+                current->controlling_tty->foreground_task = target;
+                ret = 0;
+            } else {
+                ret = -1;
+            }
+            break;
+        }
+        case 32: { // ioctl над файловым дескриптором
+            int fd = (int)regs->rdi;
+            uint32_t cmd = (uint32_t)regs->rsi;
+            void* arg = (void*)regs->rdx;
+            ret = vfs_ioctl(fd, cmd, arg);
+            break;
+        }
+        case 33: { // получить PID текущего процесса
+            ret = current->id;
+            break;
+        }
+        case 34: { // получить PID родительского процесса
+            ret = current->parent ? current->parent->id : 0;
+            break;
+        }
+        case 35: { // получить информацию о памяти (mem_info)
+            typedef struct {
+                uint64_t total;
+                uint64_t used;
+                uint64_t free;
+            } user_mem_info_t;
+            user_mem_info_t* info = (user_mem_info_t*)regs->rdi;
+            info->total = pmm_get_total_memory();
+            info->used = pmm_get_used_memory();
+            info->free = pmm_get_free_memory();
+            ret = 0;
+            break;
+        }
+        case 36: { // усыпить процесс на заданное число миллисекунд
+            uint64_t ms = regs->rdi;
+            extern void task_sleep_ms(uint64_t ms);
+            task_sleep_ms(ms);
+            ret = 0;
+            break;
+        }
         default:
             log_error("Syscall: Unknown syscall %d", syscall_num);
+            ret = -1;
             break;
     }
 
-out:
-    // Handle signals before returning to user space
+out_signals:
     signal_handle_pending();
-    
     return ret;
 }

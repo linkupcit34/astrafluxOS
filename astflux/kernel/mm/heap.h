@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define HEAP_START 0x40000000 // 1GB, safely above identity-mapped 1GB for now
+#define HEAP_START 0xFFFF800000000000ULL // Start of higher-half kernel space
 #define HEAP_INITIAL_SIZE (1024 * 1024) // 1MB initial heap
 
 typedef struct heap_block {

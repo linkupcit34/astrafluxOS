@@ -55,10 +55,21 @@ void exception_handler(interrupt_frame_t* frame) {
         if (vmm_handle_page_fault(cr2, frame->err_code) == 0) {
             return; // COW handled successfully
         }
+
+        cli();
+        log_error("Page Fault at 0x%lx", cr2);
+        log_error("Error code: 0x%lx (P:%d, W:%d, U:%d, R:%d, I:%d)", 
+            frame->err_code,
+            (frame->err_code & 0x1) ? 1 : 0,
+            (frame->err_code & 0x2) ? 1 : 0,
+            (frame->err_code & 0x4) ? 1 : 0,
+            (frame->err_code & 0x8) ? 1 : 0,
+            (frame->err_code & 0x10) ? 1 : 0);
+    } else {
+        cli();
+        log_error("Exception: %d, Error Code: %d", (int)frame->int_no, (int)frame->err_code);
     }
 
-    cli();
-    log_error("Exception: %d, Error Code: %d", (int)frame->int_no, (int)frame->err_code);
     log_error("RIP: 0x%lx, CS: 0x%lx, RFLAGS: 0x%lx", frame->rip, frame->cs, frame->rflags);
     log_error("RSP: 0x%lx, SS: 0x%lx", frame->rsp, frame->ss);
     

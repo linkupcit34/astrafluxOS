@@ -21,7 +21,7 @@ syscall_entry:
     
     // Now we are on kernel stack.
     // Push a frame that matches syscall_regs_t
-    push syscall_user_rsp(%rip)  /* Saved user RSP */
+    pushq syscall_user_rsp(%rip)  /* Saved user RSP */
     push %rbp
     push %rax
     push %rdi

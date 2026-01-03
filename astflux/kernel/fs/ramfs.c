@@ -1,8 +1,8 @@
 #include "ramfs.h"
-#include "mm/heap.h"
-#include "lib/string.h"
-#include "elf.h"
-#include "log.h"
+#include "../mm/heap.h"
+#include "../lib/string.h"
+#include "../elf.h"
+#include "../log.h"
 
 typedef struct ramfs_node {
     char name[VFS_MAX_PATH];
@@ -241,27 +241,20 @@ vfs_node_t* ramfs_create_root(void) {
     uint8_t init_code[] = {
         0x48, 0xC7, 0xC0, 0x01, 0x00, 0x00, 0x00, // mov rax, 1 (write)
         0x48, 0xC7, 0xC7, 0x01, 0x00, 0x00, 0x00, // mov rdi, 1 (stdout)
-        0x48, 0xBE, 0x60, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, // mov rsi, msg (0x400060)
-        0x48, 0xC7, 0xC2, 0x0F, 0x00, 0x00, 0x00, // mov rdx, 15
+        0x48, 0xBE, 0x40, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, // mov rsi, msg (0x400040)
+        0x48, 0xC7, 0xC2, 0x10, 0x00, 0x00, 0x00, // mov rdx, 16 (length of "Init starting..\n")
         0x0F, 0x05,                               // syscall
         
         0x48, 0xC7, 0xC0, 0x06, 0x00, 0x00, 0x00, // mov rax, 6 (exec)
-        0x48, 0xBF, 0x80, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, // mov rdi, path (0x400080)
-        0x48, 0x31, 0xF6,                         // xor rsi, rsi (argv=NULL)
+                0x48, 0xBF, 0x54, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, // mov rdi, path (0x400054)
+                0x48, 0x31, 0xF6,                         // xor rsi, rsi
         0x0F, 0x05,                               // syscall
         
         0xEB, 0xFE,                               // jmp $
         
-        // Padding to 0x60
-        0, 0, 0, 0, 0, 0, 0,
-        
-        // Data at offset 0x60 (msg)
+        0, 0, 0, 0, 0, 0, 0,                      // padding
         'I', 'n', 'i', 't', ' ', 's', 't', 'a', 'r', 't', 'i', 'n', 'g', '.', '.', '\n',
-        
-        // Padding to 0x80
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        
-        // Data at offset 0x80 (path)
+        0, 0, 0, 0,
         '/', 'b', 'i', 'n', '/', 'f', 'l', 'e', 'x', 0
     };
     ramfs_add_elf(bin, "init", init_code, sizeof(init_code), 0x400000);

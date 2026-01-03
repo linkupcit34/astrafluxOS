@@ -15,6 +15,18 @@
 #define TTY_ICANON   (1 << 1) // Canonical mode (line-based)
 #define TTY_ISIG     (1 << 2) // Enable signals (Ctrl+C)
 
+// ioctl commands
+#define TCGETS      0x5401
+#define TCSETS      0x5402
+
+struct termios {
+    uint32_t c_iflag;
+    uint32_t c_oflag;
+    uint32_t c_cflag;
+    uint32_t c_lflag;
+    uint8_t  c_cc[20];
+};
+
 struct tty;
 
 typedef struct tty_ops {
@@ -55,6 +67,11 @@ void tty_init(tty_t* tty, tty_ops_t* ops, const char* name);
  * @brief Process an input character (from keyboard/serial).
  */
 void tty_input_char(tty_t* tty, char c);
+
+/**
+ * @brief IOCTL implementation for TTY.
+ */
+int tty_ioctl(tty_t* tty, uint32_t cmd, void* arg);
 
 /**
  * @brief VFS open implementation for TTY.

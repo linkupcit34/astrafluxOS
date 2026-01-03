@@ -30,4 +30,6 @@ typedef struct syscall_regs {
  */
 void syscall_init(void);
 
+uint64_t sys_brk(uint64_t new_brk);
+
 #endif

@@ -1,9 +1,10 @@
 #include "vfs.h"
 #include "ramfs.h"
-#include "lib/string.h"
-#include "mm/heap.h"
-#include "log.h"
-#include "task.h"
+#include "../lib/string.h"
+#include "../lib/stdio.h"
+#include "../mm/heap.h"
+#include "../log.h"
+#include "../task.h"
 
 vfs_node_t* vfs_root = NULL;
 
@@ -13,79 +14,115 @@ void vfs_init(void) {
 }
 
 vfs_node_t* vfs_lookup(const char* path) {
-    if (!path) return NULL;
+    if (!path || *path == '\0') return vfs_root;
+    if (strcmp(path, "/") == 0) return vfs_root;
 
-    vfs_node_t* current;
     char path_copy[VFS_MAX_PATH];
+    strncpy(path_copy, path, VFS_MAX_PATH);
 
+    vfs_node_t* current = NULL;
+    
     if (path[0] == '/') {
         current = vfs_root;
-        strncpy(path_copy, path + 1, VFS_MAX_PATH);
     } else {
         task_t* current_task = task_get_current();
-        current = vfs_lookup(current_task->cwd);
-        if (!current) return NULL;
-        strncpy(path_copy, path, VFS_MAX_PATH);
+        if (current_task && current_task->cwd[0] != '\0') {
+            current = vfs_lookup(current_task->cwd);
+        } else {
+            current = vfs_root;
+        }
     }
 
-    if (path_copy[0] == '\0') return current;
+    if (!current) return NULL;
 
     char* saveptr;
     char* token = strtok_r(path_copy, "/", &saveptr);
-    while (token) {
-        if (current->ops->finddir) {
-            vfs_node_t* next = current->ops->finddir(current, token);
-            
-            if (!next) {
-                if (current != vfs_root) {
-                    current->ref_count--;
-                    if (current->ref_count == 0) kfree(current);
-                }
-                return NULL;
-            }
-
-            // If we are not at root, we might need to free the previous intermediate node
-            if (current != vfs_root) {
-                current->ref_count--;
-                if (current->ref_count == 0) kfree(current);
-            }
-
-            current = next;
-        } else {
+    while (token != NULL) {
+        if (current->type != VFS_DIRECTORY || !current->ops->finddir) {
             if (current != vfs_root) {
                 current->ref_count--;
                 if (current->ref_count == 0) kfree(current);
             }
             return NULL;
         }
+
+        vfs_node_t* next = current->ops->finddir(current, token);
+        if (!next) {
+            if (current != vfs_root) {
+                current->ref_count--;
+                if (current->ref_count == 0) kfree(current);
+            }
+            return NULL;
+        }
+
+        if (current != vfs_root) {
+            current->ref_count--;
+            if (current->ref_count == 0) kfree(current);
+        }
+
+        current = next;
         token = strtok_r(NULL, "/", &saveptr);
     }
     return current;
 }
 
 int vfs_create(const char* path) {
-    if (!path || path[0] != '/') return -1;
+    if (!path) return -1;
 
     // Find parent directory
     char path_copy[VFS_MAX_PATH];
     strncpy(path_copy, path, VFS_MAX_PATH);
 
     char* last_slash = strrchr(path_copy, '/');
-    if (!last_slash) return -1;
+    vfs_node_t* parent = NULL;
+    const char* filename = NULL;
 
-    char* filename = last_slash + 1;
-    if (*filename == '\0') return -1; // Path ends in slash
-
-    vfs_node_t* parent;
-    if (last_slash == path_copy) {
-        // Parent is root
-        parent = vfs_root;
+    if (!last_slash) {
+        // Relative path in current directory
+        task_t* current_task = task_get_current();
+        if (current_task && current_task->cwd[0] != '\0') {
+            parent = vfs_lookup(current_task->cwd);
+        } else {
+            parent = vfs_root;
+        }
+        filename = path;
     } else {
-        *last_slash = '\0';
-        parent = vfs_lookup(path_copy);
+        if (last_slash == path_copy) {
+            // Parent is root
+            parent = vfs_root;
+            filename = path + 1;
+        } else {
+            *last_slash = '\0';
+            parent = vfs_lookup(path_copy);
+            filename = last_slash + 1;
+            // The filename in path_copy might have been modified by vfs_lookup if it used strtok
+            // But vfs_lookup makes its own copy, so path_copy is still intact (except for our \0)
+        }
     }
 
-    if (!parent || parent->type != VFS_DIRECTORY) return -1;
+    if (!parent) {
+        log_error("VFS: Parent directory not found for %s", path);
+        return -1;
+    }
+    
+    if (parent->type != VFS_DIRECTORY) {
+        log_error("VFS: Parent of %s is not a directory", path);
+        if (parent != vfs_root) {
+            parent->ref_count--;
+            if (parent->ref_count == 0) kfree(parent);
+        }
+        return -1;
+    }
+
+    if (*filename == '\0') {
+        log_error("VFS: Filename is empty for %s", path);
+        if (parent != vfs_root) {
+            parent->ref_count--;
+            if (parent->ref_count == 0) kfree(parent);
+        }
+        return -1;
+    }
+
     if (!parent->ops->create) {
         if (parent != vfs_root) {
             parent->ref_count--;
@@ -105,44 +142,80 @@ int vfs_create(const char* path) {
 }
 
 int vfs_mkdir(const char* path) {
-    if (!path || path[0] != '/') return -1;
+    if (!path || path[0] == '\0') return -1;
 
-    // Find parent directory
+    // Handle nested directory creation (like mkdir -p)
     char path_copy[VFS_MAX_PATH];
     strncpy(path_copy, path, VFS_MAX_PATH);
 
-    char* last_slash = strrchr(path_copy, '/');
-    if (!last_slash) return -1;
-
-    char* filename = last_slash + 1;
-    if (*filename == '\0') return -1; // Path ends in slash
-
-    vfs_node_t* parent;
-    if (last_slash == path_copy) {
-        // Parent is root
-        parent = vfs_root;
-    } else {
-        *last_slash = '\0';
-        parent = vfs_lookup(path_copy);
-    }
-
-    if (!parent || parent->type != VFS_DIRECTORY) return -1;
-    if (!parent->ops->mkdir) {
-        if (parent != vfs_root) {
-            parent->ref_count--;
-            if (parent->ref_count == 0) kfree(parent);
+    // If it's an absolute path, start from root, otherwise from CWD
+    vfs_node_t* current = (path[0] == '/') ? vfs_root : NULL;
+    if (!current) {
+        task_t* current_task = task_get_current();
+        if (current_task && current_task->cwd[0] != '\0') {
+            current = vfs_lookup(current_task->cwd);
+        } else {
+            current = vfs_root;
         }
-        return -1;
     }
 
-    int res = parent->ops->mkdir(parent, filename, 0);
+    char* saveptr;
+    char* token = strtok_r(path_copy, "/", &saveptr);
+    while (token != NULL) {
+        vfs_node_t* next = current->ops->finddir(current, token);
+        if (!next) {
+            // Directory does not exist, create it
+            if (current->ops->mkdir) {
+                if (current->ops->mkdir(current, token, 0) < 0) {
+                    if (current != vfs_root) {
+                        current->ref_count--;
+                        if (current->ref_count == 0) kfree(current);
+                    }
+                    return -1;
+                }
+                next = current->ops->finddir(current, token);
+                if (!next) {
+                    if (current != vfs_root) {
+                        current->ref_count--;
+                        if (current->ref_count == 0) kfree(current);
+                    }
+                    return -1;
+                }
+            } else {
+                if (current != vfs_root) {
+                    current->ref_count--;
+                    if (current->ref_count == 0) kfree(current);
+                }
+                return -1;
+            }
+        }
 
-    if (parent != vfs_root) {
-        parent->ref_count--;
-        if (parent->ref_count == 0) kfree(parent);
+        if (next->type != VFS_DIRECTORY) {
+            next->ref_count--;
+            if (next->ref_count == 0) kfree(next);
+            if (current != vfs_root) {
+                current->ref_count--;
+                if (current->ref_count == 0) kfree(current);
+            }
+            return -1;
+        }
+
+        vfs_node_t* old_current = current;
+        current = next;
+        if (old_current != vfs_root) {
+            old_current->ref_count--;
+            if (old_current->ref_count == 0) kfree(old_current);
+        }
+
+        token = strtok_r(NULL, "/", &saveptr);
     }
 
-    return res;
+    if (current != vfs_root) {
+        current->ref_count--;
+        if (current->ref_count == 0) kfree(current);
+    }
+
+    return 0;
 }
 
 static int get_free_fd(task_t* task) {
@@ -216,9 +289,11 @@ int vfs_close(int fd) {
             file->node->ops->close(file);
         }
         
-        file->node->ref_count--;
-        if (file->node->ref_count == 0) {
-            kfree(file->node);
+        if (file->node != vfs_root) {
+            file->node->ref_count--;
+            if (file->node->ref_count == 0) {
+                kfree(file->node);
+            }
         }
         
         kfree(file);
@@ -226,6 +301,17 @@ int vfs_close(int fd) {
 
     current->fd_table[fd] = NULL;
     return 0;
+}
+
+int vfs_ioctl(int fd, uint32_t cmd, void* arg) {
+    task_t* current = task_get_current();
+    if (fd < 0 || fd >= VFS_MAX_FILES || !current->fd_table[fd]) return -1;
+
+    vfs_file_t* file = current->fd_table[fd];
+    if (file->node->ops->ioctl) {
+        return file->node->ops->ioctl(file->node, cmd, arg);
+    }
+    return -1;
 }
 
 int vfs_stat(const char* path, vfs_stat_t* buf) {

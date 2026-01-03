@@ -1,8 +1,10 @@
 #include "tty.h"
 #include "lib/string.h"
+#include "lib/spinlock.h"
 #include "log.h"
 #include "task.h"
 #include "signal.h"
+#include <stdbool.h>
 
 extern task_t* task_get_current(void);
 
@@ -20,7 +22,7 @@ void tty_init(tty_t* tty, tty_ops_t* ops, const char* name) {
     tty->foreground_task = NULL;
     tty->read_wait.head = NULL;
     tty->read_wait.tail = NULL;
-    spinlock_init(&tty->lock);
+    tty->lock = 0;
 }
 
 static void tty_push_input(tty_t* tty, char c) {
@@ -32,7 +34,7 @@ static void tty_push_input(tty_t* tty, char c) {
 }
 
 void tty_input_char(tty_t* tty, char c) {
-    spinlock_acquire(&tty->lock);
+    spin_lock(&tty->lock);
 
     // Handle signals (Ctrl+C, Ctrl+Z)
     if (tty->flags & TTY_ISIG) {
@@ -43,7 +45,7 @@ void tty_input_char(tty_t* tty, char c) {
             if (tty->flags & TTY_ECHO) {
                 tty->ops->write(tty, "^C\n", 3);
             }
-            spinlock_release(&tty->lock);
+            spin_unlock(&tty->lock);
             return;
         } else if (c == 0x1A) { // Ctrl+Z -> SIGTSTP
             if (tty->foreground_task) {
@@ -52,7 +54,7 @@ void tty_input_char(tty_t* tty, char c) {
             if (tty->flags & TTY_ECHO) {
                 tty->ops->write(tty, "^Z\n", 3);
             }
-            spinlock_release(&tty->lock);
+            spin_unlock(&tty->lock);
             return;
         }
     }
@@ -94,9 +96,11 @@ void tty_input_char(tty_t* tty, char c) {
         if (tty->flags & TTY_ECHO) {
             tty->ops->write(tty, &c, 1);
         }
+        // Wake up waiting tasks
+        task_wakeup(&tty->read_wait);
     }
 
-    spinlock_release(&tty->lock);
+    spin_unlock(&tty->lock);
 }
 
 int tty_open(vfs_node_t* node, uint32_t flags) {
@@ -121,7 +125,7 @@ size_t tty_read(vfs_node_t* node, size_t offset, size_t size, uint8_t* buffer) {
     size_t read = 0;
     
     while (read < size) {
-        spinlock_acquire(&tty->lock);
+        spin_lock(&tty->lock);
         
         // In canonical mode, we only read if there's at least one newline in the buffer
         // or if the buffer is full.
@@ -142,14 +146,14 @@ size_t tty_read(vfs_node_t* node, size_t offset, size_t size, uint8_t* buffer) {
             char c = tty->input_buffer[tty->input_tail];
             tty->input_tail = (tty->input_tail + 1) % TTY_BUFFER_SIZE;
             tty->input_count--;
-            spinlock_release(&tty->lock);
+            spin_unlock(&tty->lock);
             
             buffer[read++] = c;
             if (c == '\n' && (tty->flags & TTY_ICANON)) {
                 break; // Return line in canonical mode
             }
         } else {
-            spinlock_release(&tty->lock);
+            spin_unlock(&tty->lock);
             if (read > 0) break; // Return what we have
             
             // Block until data is available
@@ -166,4 +170,31 @@ size_t tty_write(vfs_node_t* node, size_t offset, size_t size, uint8_t* buffer) 
 
     tty->ops->write(tty, (const char*)buffer, size);
     return size;
+}
+
+int tty_ioctl(tty_t* tty, uint32_t cmd, void* arg) {
+    if (!tty) return -1;
+
+    switch (cmd) {
+        case TCGETS: {
+            struct termios* term = (struct termios*)arg;
+            term->c_lflag = 0;
+            if (tty->flags & TTY_ECHO) term->c_lflag |= TTY_ECHO;
+            if (tty->flags & TTY_ICANON) term->c_lflag |= TTY_ICANON;
+            if (tty->flags & TTY_ISIG) term->c_lflag |= TTY_ISIG;
+            return 0;
+        }
+        case TCSETS: {
+            struct termios* term = (struct termios*)arg;
+            spin_lock(&tty->lock);
+            tty->flags = 0;
+            if (term->c_lflag & TTY_ECHO) tty->flags |= TTY_ECHO;
+            if (term->c_lflag & TTY_ICANON) tty->flags |= TTY_ICANON;
+            if (term->c_lflag & TTY_ISIG) tty->flags |= TTY_ISIG;
+            spin_unlock(&tty->lock);
+            return 0;
+        }
+    }
+
+    return -1;
 }

@@ -1,80 +1,4 @@
-#include <stddef.h>
-#include <stdint.h>
-#include <stdbool.h>
-
-/* --- Системные вызовы AstraFlux --- */
-
-#define SYS_WRITE 1
-#define SYS_EXIT  3
-#define SYS_OPEN  4
-#define SYS_READ  5
-#define SYS_EXEC  6
-#define SYS_CLOSE 7
-#define SYS_WAIT  12
-#define SYS_PIPE  13
-#define SYS_FORK  16
-#define SYS_CHDIR 19
-#define SYS_DUP2  20
-
-static inline int64_t syscall3(uint64_t n, uint64_t a1, uint64_t a2, uint64_t a3) {
-    int64_t ret;
-    __asm__ volatile("syscall" : "=a"(ret) : "a"(n), "D"(a1), "S"(a2), "d"(a3) : "rcx", "r11", "memory");
-    return ret;
-}
-
-static inline int64_t syscall2(uint64_t n, uint64_t a1, uint64_t a2) {
-    int64_t ret;
-    __asm__ volatile("syscall" : "=a"(ret) : "a"(n), "D"(a1), "S"(a2) : "rcx", "r11", "memory");
-    return ret;
-}
-
-static inline int64_t syscall1(uint64_t n, uint64_t a1) {
-    int64_t ret;
-    __asm__ volatile("syscall" : "=a"(ret) : "a"(n), "D"(a1) : "rcx", "r11", "memory");
-    return ret;
-}
-
-static inline int64_t syscall0(uint64_t n) {
-    int64_t ret;
-    __asm__ volatile("syscall" : "=a"(ret) : "a"(n) : "rcx", "r11", "memory");
-    return ret;
-}
-
-/* --- Вспомогательные функции --- */
-
-void* memset(void* dest, int ch, size_t count) {
-    uint8_t* p = dest;
-    while (count--) *p++ = (uint8_t)ch;
-    return dest;
-}
-
-void* memcpy(void* dest, const void* src, size_t count) {
-    uint8_t* d = dest;
-    const uint8_t* s = src;
-    while (count--) *d++ = *s++;
-    return dest;
-}
-
-size_t strlen(const char* s) {
-    size_t len = 0;
-    while (s[len]) len++;
-    return len;
-}
-
-int strcmp(const char* s1, const char* s2) {
-    while (*s1 && (*s1 == *s2)) { s1++; s2++; }
-    return *(uint8_t*)s1 - *(uint8_t*)s2;
-}
-
-char* strcpy(char* dest, const char* src) {
-    char* d = dest;
-    while ((*d++ = *src++));
-    return dest;
-}
-
-void print(const char* s) {
-    syscall3(SYS_WRITE, 1, (uint64_t)s, strlen(s));
-}
+#include "include/astflux.h"
 
 /* --- Парсер FLEX --- */
 
@@ -111,245 +35,400 @@ struct backcmd {
     struct cmd* subcmd;
 };
 
-// Пул памяти для AST (упрощенно для Shell)
-static uint8_t ast_pool[4096];
-static size_t ast_offset = 0;
-
-void* alloc_cmd(size_t size) {
-    void* p = &ast_pool[ast_offset];
-    ast_offset += size;
-    memset(p, 0, size);
-    return p;
-}
-
 struct cmd* execcmd(void) {
-    struct execcmd* c = alloc_cmd(sizeof(*c));
-    c->type = CMD_EXEC;
-    return (struct cmd*)c;
+    struct execcmd* cmd = malloc(sizeof(*cmd));
+    memset(cmd, 0, sizeof(*cmd));
+    cmd->type = CMD_EXEC;
+    return (struct cmd*)cmd;
 }
 
-struct cmd* redircmd(struct cmd* sub, char* file, int mode, int fd) {
-    struct redircmd* c = alloc_cmd(sizeof(*c));
-    c->type = CMD_REDIR;
-    c->subcmd = sub;
-    c->file = file;
-    c->mode = mode;
-    c->fd = fd;
-    return (struct cmd*)c;
+struct cmd* redircmd(struct cmd* subcmd, char* file, int mode, int fd) {
+    struct redircmd* cmd = malloc(sizeof(*cmd));
+    memset(cmd, 0, sizeof(*cmd));
+    cmd->type = CMD_REDIR;
+    cmd->subcmd = subcmd;
+    cmd->file = file;
+    cmd->mode = mode;
+    cmd->fd = fd;
+    return (struct cmd*)cmd;
 }
 
 struct cmd* pipecmd(struct cmd* left, struct cmd* right) {
-    struct pipecmd* c = alloc_cmd(sizeof(*c));
-    c->type = CMD_PIPE;
-    c->left = left;
-    c->right = right;
-    return (struct cmd*)c;
+    struct pipecmd* cmd = malloc(sizeof(*cmd));
+    memset(cmd, 0, sizeof(*cmd));
+    cmd->type = CMD_PIPE;
+    cmd->left = left;
+    cmd->right = right;
+    return (struct cmd*)cmd;
 }
 
-struct cmd* backcmd(struct cmd* sub) {
-    struct backcmd* c = alloc_cmd(sizeof(*c));
-    c->type = CMD_BACK;
-    c->subcmd = sub;
-    return (struct cmd*)c;
+struct cmd* backcmd(struct cmd* subcmd) {
+    struct backcmd* cmd = malloc(sizeof(*cmd));
+    memset(cmd, 0, sizeof(*cmd));
+    cmd->type = CMD_BACK;
+    cmd->subcmd = subcmd;
+    return (struct cmd*)cmd;
 }
 
-/* --- Разбор строки --- */
+/* --- Разбор команд --- */
 
-char symbols[] = "<|>&";
+char whitespace[] = " \t\r\n\v";
+char symbols[] = "<|>&()";
 
 int gettoken(char** ps, char* es, char** q, char** eq) {
     char* s = *ps;
-    while (s < es && (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')) s++;
+    int ret;
+
+    while (s < es && strchr(whitespace, *s)) s++;
     if (q) *q = s;
-    int ret = 0;
     if (s == es) return 0;
 
-    char* sym = symbols;
-    bool is_sym = false;
-    while (*sym) {
-        if (*s == *sym) {
-            is_sym = true;
-            break;
-        }
-        sym++;
-    }
-
-    if (is_sym) {
-        ret = *s;
-        s++;
-    } else {
-        ret = 'a';
-        while (s < es && !(*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')) {
-            bool inner_sym = false;
-            char* inner_p = symbols;
-            while (*inner_p) {
-                if (*s == *inner_p) { inner_sym = true; break; }
-                inner_p++;
-            }
-            if (inner_sym) break;
+    ret = *s;
+    switch (*s) {
+        case '|':
+        case '<':
+        case '>':
+        case '&':
+        case '(':
+        case ')':
             s++;
-        }
+            break;
+        default:
+            ret = 'a';
+            while (s < es && !strchr(whitespace, *s) && !strchr(symbols, *s)) s++;
+            break;
     }
     if (eq) *eq = s;
-    while (s < es && (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')) s++;
+
+    while (s < es && strchr(whitespace, *s)) s++;
     *ps = s;
     return ret;
 }
 
-struct cmd* parseexec(char** ps, char* es);
+int peek(char** ps, char* es, char* toks) {
+    char* s = *ps;
+    while (s < es && strchr(whitespace, *s)) s++;
+    *ps = s;
+    return *s && strchr(toks, *s);
+}
 
-struct cmd* parseredir(struct cmd* c, char** ps, char* es) {
-    int tok;
-    char* q, *eq;
-    while (gettoken(ps, es, &q, &eq) != 0) {
-        tok = *(q);
-        if (tok == '<' || tok == '>') {
-            if (gettoken(ps, es, &q, &eq) != 'a') {
-                print("Error: missing file for redirection\n");
-                return c;
-            }
-            *eq = 0;
-            if (tok == '<') c = redircmd(c, q, 0, 0); // O_RDONLY
-            else c = redircmd(c, q, 1, 1); // O_WRONLY
-        } else {
-            *ps = q; // Назад, если не редирект
-            break;
-        }
+struct cmd* parsepipe(char**, char*);
+struct cmd* parseexec(char**, char*);
+struct cmd* parseredir(struct cmd*, char**, char*);
+
+struct cmd* parseline(char** ps, char* es) {
+    struct cmd* cmd = parsepipe(ps, es);
+    while (peek(ps, es, "&")) {
+        gettoken(ps, es, 0, 0);
+        cmd = backcmd(cmd);
     }
-    return c;
+    return cmd;
 }
 
 struct cmd* parsepipe(char** ps, char* es) {
-    struct cmd* c = parseexec(ps, es);
-    if (gettoken(ps, es, 0, 0) == '|') {
-        c = pipecmd(c, parsepipe(ps, es));
-    } else {
-        // Если не пайп, нужно вернуть указатель назад, но наш gettoken уже сдвинул его.
-        // Для простоты в этом Shell мы просто ищем '|'
+    struct cmd* cmd = parseexec(ps, es);
+    if (peek(ps, es, "|")) {
+        gettoken(ps, es, 0, 0);
+        cmd = pipecmd(cmd, parsepipe(ps, es));
     }
-    return c;
+    return cmd;
+}
+
+struct cmd* parseredir(struct cmd* cmd, char** ps, char* es) {
+    int tok;
+    char* q, * eq;
+
+    while (peek(ps, es, "<>")) {
+        tok = gettoken(ps, es, 0, 0);
+        if (gettoken(ps, es, &q, &eq) != 'a') {
+            print("FLEX: missing file for redirection\n");
+            return cmd;
+        }
+        switch (tok) {
+            case '<':
+                cmd = redircmd(cmd, q, 0, 0);
+                break;
+            case '>':
+                cmd = redircmd(cmd, q, 1, 1);
+                break;
+        }
+        *eq = 0;
+    }
+    return cmd;
 }
 
 struct cmd* parseexec(char** ps, char* es) {
-    struct execcmd* c = (struct execcmd*)execcmd();
-    int argc = 0;
-    char* q, *eq;
-    
-    while (argc < MAXARGS) {
-        int tok = gettoken(ps, es, &q, &eq);
-        if (tok == 0) break;
+    char* q, * eq;
+    int tok, argc;
+    struct execcmd* cmd;
+    struct cmd* ret;
+
+    ret = execcmd();
+    cmd = (struct execcmd*)ret;
+
+    argc = 0;
+    ret = parseredir(ret, ps, es);
+    while (!peek(ps, es, "|)&")) {
+        if ((tok = gettoken(ps, es, &q, &eq)) == 0) break;
         if (tok != 'a') {
-            *ps = q; // Вернуть символ парсеру выше
-            break;
+            printf("FLEX: syntax error\n");
+            return ret;
         }
+        cmd->argv[argc] = q;
         *eq = 0;
-        c->argv[argc++] = q;
+        argc++;
+        if (argc >= MAXARGS) {
+            printf("FLEX: too many arguments\n");
+            break;
+        }
+        ret = parseredir(ret, ps, es);
     }
-    return (struct cmd*)c;
+    cmd->argv[argc] = 0;
+    return ret;
 }
 
-/* --- Исполнение --- */
+/* --- Исполнение команд --- */
 
-void runcmd(struct cmd* c) {
-    if (!c) syscall0(SYS_EXIT);
+void runcmd(struct cmd* cmd) {
+    int p[2];
+    struct execcmd* ecmd;
+    struct pipecmd* pcmd;
+    struct redircmd* rcmd;
+    struct backcmd* bcmd;
 
-    switch (c->type) {
-        case CMD_EXEC: {
-            struct execcmd* ec = (struct execcmd*)c;
-            if (ec->argv[0] == 0) syscall0(SYS_EXIT);
-            syscall2(SYS_EXEC, (uint64_t)ec->argv[0], (uint64_t)ec->argv);
-            print("Exec failed\n");
+    if (cmd == 0) exit(0);
+
+    switch (cmd->type) {
+        case CMD_EXEC:
+            ecmd = (struct execcmd*)cmd;
+            if (ecmd->argv[0] == 0) exit(0);
+            
+            // Восстанавливаем обработчик сигналов для дочернего процесса
+            signal(SIGINT, SIG_DFL);
+            
+            exec(ecmd->argv[0], ecmd->argv);
+            printf("FLEX: exec %s failed\n", ecmd->argv[0]);
             break;
-        }
-        case CMD_PIPE: {
-            struct pipecmd* pc = (struct pipecmd*)c;
-            int p[2];
-            syscall1(SYS_PIPE, (uint64_t)p);
-            if (syscall0(SYS_FORK) == 0) {
-                syscall2(SYS_DUP2, p[1], 1);
-                syscall1(SYS_CLOSE, p[0]);
-                syscall1(SYS_CLOSE, p[1]);
-                runcmd(pc->left);
+
+        case CMD_REDIR:
+            rcmd = (struct redircmd*)cmd;
+            close(rcmd->fd);
+            if (open(rcmd->file, rcmd->mode) < 0) {
+                printf("FLEX: open %s failed\n", rcmd->file);
+                exit(1);
             }
-            if (syscall0(SYS_FORK) == 0) {
-                syscall2(SYS_DUP2, p[0], 0);
-                syscall1(SYS_CLOSE, p[0]);
-                syscall1(SYS_CLOSE, p[1]);
-                runcmd(pc->right);
-            }
-            syscall1(SYS_CLOSE, p[0]);
-            syscall1(SYS_CLOSE, p[1]);
-            syscall2(SYS_WAIT, -1, 0);
-            syscall2(SYS_WAIT, -1, 0);
+            runcmd(rcmd->subcmd);
             break;
-        }
-        case CMD_REDIR: {
-            struct redircmd* rc = (struct redircmd*)c;
-            syscall1(SYS_CLOSE, rc->fd);
-            if (syscall2(SYS_OPEN, (uint64_t)rc->file, rc->mode) < 0) {
-                print("Open failed\n");
-                syscall0(SYS_EXIT);
+
+        case CMD_PIPE:
+            pcmd = (struct pipecmd*)cmd;
+            if (pipe(p) < 0) {
+                printf("FLEX: pipe failed\n");
+                exit(1);
             }
-            runcmd(rc->subcmd);
-            break;
-        }
-        case CMD_BACK: {
-            struct backcmd* bc = (struct backcmd*)c;
-            if (syscall0(SYS_FORK) == 0) {
-                runcmd(bc->subcmd);
+            if (fork() == 0) {
+                close(1);
+                dup2(p[1], 1);
+                close(p[0]);
+                close(p[1]);
+                runcmd(pcmd->left);
             }
+            if (fork() == 0) {
+                close(0);
+                dup2(p[0], 0);
+                close(p[0]);
+                close(p[1]);
+                runcmd(pcmd->right);
+            }
+            close(p[0]);
+            close(p[1]);
+            wait(-1, 0);
+            wait(-1, 0);
             break;
-        }
+
+        case CMD_BACK:
+            bcmd = (struct backcmd*)cmd;
+            if (fork() == 0)
+                runcmd(bcmd->subcmd);
+            break;
     }
-    syscall0(SYS_EXIT);
+    exit(0);
 }
 
-int main() {
+/* --- Главный цикл --- */
+
+#define MAX_HISTORY 16
+static char history[MAX_HISTORY][MAX_CMD_LEN];
+static int history_count = 0;
+static int history_index = 0;
+
+static void add_to_history(const char* cmd) {
+    if (cmd[0] == '\0') return;
+    
+    // Don't add if same as last
+    if (history_count > 0) {
+        int last = (history_index + MAX_HISTORY - 1) % MAX_HISTORY;
+        if (strcmp(history[last], cmd) == 0) return;
+    }
+
+    strcpy(history[history_index], cmd);
+    history_index = (history_index + 1) % MAX_HISTORY;
+    if (history_count < MAX_HISTORY) history_count++;
+}
+
+static int readline(char* buf, size_t size) {
+    struct termios old_term, new_term;
+    if (tcgetattr(0, &old_term) < 0) return -1;
+    new_term = old_term;
+    new_term.c_lflag &= ~(TTY_ICANON | TTY_ECHO);
+    tcsetattr(0, 0, &new_term);
+
+    int pos = 0;
+    int history_nav_idx = history_count; 
+
+    while (pos < (int)size - 1) {
+        char c;
+        if (read(0, &c, 1) <= 0) break;
+
+        if (c == '\n' || c == '\r') {
+            buf[pos] = 0;
+            printf("\n");
+            break;
+        } else if (c == 0x08 || c == 0x7f) { // Backspace
+            if (pos > 0) {
+                pos--;
+                printf("\b \b");
+            }
+        } else if (c == 27) { // Escape sequence
+            char seq[2];
+            if (read(0, &seq[0], 1) > 0 && read(0, &seq[1], 1) > 0) {
+                if (seq[0] == '[') {
+                    if (seq[1] == 'A') { // Up arrow
+                        if (history_count > 0 && history_nav_idx > 0) {
+                            history_nav_idx--;
+                            // Clear current line
+                            while (pos > 0) {
+                                printf("\b \b");
+                                pos--;
+                            }
+                            // Calculate history entry index
+                            int idx = (history_index - history_count + history_nav_idx + MAX_HISTORY) % MAX_HISTORY;
+                            strcpy(buf, history[idx]);
+                            pos = strlen(buf);
+                            printf("%s", buf);
+                        }
+                    } else if (seq[1] == 'B') { // Down arrow
+                        if (history_nav_idx < history_count) {
+                            history_nav_idx++;
+                            // Clear current line
+                            while (pos > 0) {
+                                printf("\b \b");
+                                pos--;
+                            }
+                            if (history_nav_idx < history_count) {
+                                int idx = (history_index - history_count + history_nav_idx + MAX_HISTORY) % MAX_HISTORY;
+                                strcpy(buf, history[idx]);
+                                pos = strlen(buf);
+                                printf("%s", buf);
+                            } else {
+                                buf[0] = 0;
+                                pos = 0;
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (c >= 32 && c <= 126) {
+            buf[pos++] = c;
+            char out[2] = {c, 0};
+            printf("%s", out);
+        }
+    }
+
+    tcsetattr(0, 0, &old_term);
+    return pos;
+}
+
+int main(int argc, char** argv) {
+    (void)argc; (void)argv;
     static char buf[MAX_CMD_LEN];
-    print("FLEX Shell v1.1\n");
+    char cwd[64];
+    uint32_t shell_pid = getpid();
+
+    print("Welcome to FLEX Shell for AstraFlux OS (cit_quantum)!\n");
+    
+    // Игнорируем Ctrl+C в самой оболочке
+    signal(SIGINT, SIG_IGN);
 
     while (1) {
-        print("FLEX> ");
-        ast_offset = 0; // Сброс пула памяти
-        memset(buf, 0, sizeof(buf));
-        
-        int n = syscall3(SYS_READ, 0, (uint64_t)buf, sizeof(buf) - 1);
-        if (n <= 0) continue;
-        buf[n] = 0;
+        getcwd(cwd, sizeof(cwd));
+        printf("flex:%s> ", cwd);
 
-        // Встроенные команды
-        if (buf[0] == 'c' && buf[1] == 'd' && buf[2] == ' ') {
-            buf[n-1] = 0; // Убрать \n
-            if (syscall1(SYS_CHDIR, (uint64_t)buf + 3) < 0) {
-                print("cd failed\n");
+        memset(buf, 0, sizeof(buf));
+        if (readline(buf, sizeof(buf)) < 0) {
+            // Fallback to simple read if ioctl fails
+            int n = read(0, (uint8_t*)buf, sizeof(buf));
+            if (n <= 0) continue;
+            buf[n - 1] = 0;
+        }
+
+        if (strcmp(buf, "exit") == 0) break;
+        if (strcmp(buf, "help") == 0) {
+            printf("FLEX Shell v0.2\n");
+            printf("Built-in commands: cd, exit, help, history, sleep\n");
+            continue;
+        }
+        if (strcmp(buf, "history") == 0) {
+            for (int i = 0; i < history_count; i++) {
+                int idx = (history_index - history_count + i + MAX_HISTORY) % MAX_HISTORY;
+                printf("%d: %s\n", i + 1, history[idx]);
             }
             continue;
         }
-        if (strcmp(buf, "exit\n") == 0) break;
-
-        if (syscall0(SYS_FORK) == 0) {
-            char* s = buf;
-            char* es = buf + n;
-            struct cmd* c = parseexec(&s, es);
-            // Простая проверка на пайп после exec
-            s = buf;
-            while(s < es) {
-                if(*s == '|') {
-                    s = buf;
-                    c = parsepipe(&s, es);
-                    break;
+        if (buf[0] == 's' && buf[1] == 'l' && buf[2] == 'e' && buf[3] == 'e' && buf[4] == 'p' && (buf[5] == ' ' || buf[5] == '\0')) {
+            if (buf[5] == '\0' || buf[6] == '\0') {
+                printf("sleep: missing milliseconds argument\n");
+            } else {
+                char* arg = buf + 6;
+                uint64_t ms = 0;
+                while (*arg >= '0' && *arg <= '9') {
+                    ms = ms * 10 + (uint64_t)(*arg - '0');
+                    arg++;
                 }
-                s++;
+                if (ms == 0) {
+                    printf("sleep: invalid value\n");
+                } else {
+                    sleep_ms(ms);
+                }
             }
-            runcmd(c);
+            continue;
         }
-        syscall2(SYS_WAIT, -1, 0);
-    }
-    return 0;
-}
+        
+        add_to_history(buf);
 
-// Точка входа для ELF
-void _start() {
-    main();
-    syscall0(SYS_EXIT);
+        if (buf[0] == 'c' && buf[1] == 'd' && (buf[2] == ' ' || buf[2] == '\0')) {
+            if (buf[2] == '\0' || buf[3] == '\0') {
+                printf("cd: missing argument\n");
+            } else if (chdir(buf + 3) < 0) {
+                printf("cd: %s: no such directory\n", buf + 3);
+            }
+            continue;
+        }
+
+        int pid = fork();
+        if (pid == 0) {
+            runcmd(parseline((char**)&buf, buf + strlen(buf)));
+        } else if (pid > 0) {
+            // Устанавливаем дочерний процесс как фоновый для TTY
+            set_foreground(pid);
+            
+            int status;
+            wait(pid, &status);
+            
+            // После завершения процесса возвращаем фокус оболочке
+            set_foreground(shell_pid);
+        }
+    }
+
+    return 0;
 }

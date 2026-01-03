@@ -24,5 +24,6 @@ uint16_t pmm_get_ref_count(void* addr);
 
 uint64_t pmm_get_free_memory();
 uint64_t pmm_get_used_memory();
+uint64_t pmm_get_total_memory();
 
 #endif

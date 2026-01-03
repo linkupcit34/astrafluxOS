@@ -35,6 +35,7 @@ typedef struct {
     int (*close)(struct vfs_file* file);
     size_t (*read)(struct vfs_node* node, size_t offset, size_t size, uint8_t* buffer);
     size_t (*write)(struct vfs_node* node, size_t offset, size_t size, uint8_t* buffer);
+    int (*ioctl)(struct vfs_node* node, uint32_t cmd, void* arg);
     struct vfs_node* (*finddir)(struct vfs_node* node, const char* name);
     struct vfs_node* (*readdir)(struct vfs_node* node, uint32_t index);
     int (*create)(struct vfs_node* dir, const char* name, uint32_t flags);
@@ -91,6 +92,11 @@ size_t vfs_write(int fd, const void* buffer, size_t size);
  * @brief Closes a file descriptor.
  */
 int vfs_close(int fd);
+
+/**
+ * @brief IOCTL for a file descriptor.
+ */
+int vfs_ioctl(int fd, uint32_t cmd, void* arg);
 
 /**
  * @brief Creates a new file.

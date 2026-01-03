@@ -1,7 +1,7 @@
 #include "pty.h"
 #include "mm/heap.h"
-#include "lib/string.h"
 #include "log.h"
+#include "lib/stdio.h"
 
 static void pty_master_write(tty_t* tty, const char* data, size_t size) {
     pty_t* pty = (pty_t*)tty->private_data;

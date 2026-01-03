@@ -1,8 +1,8 @@
 #include "tty.h"
 #include "drivers/video/vga.h"
-#include "drivers/keyboard.h"
+#include "drivers/serial.h"
 #include "log.h"
-#include "mm/heap.h"
+#include "lib/stdio.h"
 
 #define MAX_VTS 4
 
@@ -19,6 +19,9 @@ static void console_write(tty_t* tty, const char* data, size_t size) {
     vt_t* vt = (vt_t*)tty;
     
     for (size_t i = 0; i < size; i++) {
+        // Also output to serial for debugging
+        serial_putc(data[i]);
+
         if (vt->index == active_vt) {
             vga_putc(data[i]);
         } else {
@@ -48,11 +51,17 @@ static tty_ops_t console_ops = {
     .set_config = NULL
 };
 
+static int console_ioctl(vfs_node_t* node, uint32_t cmd, void* arg) {
+    tty_t* tty = (tty_t*)node->private_data;
+    return tty_ioctl(tty, cmd, arg);
+}
+
 static vfs_ops_t console_vfs_ops = {
     .open = tty_open,
     .close = NULL,
     .read = tty_read,
-    .write = tty_write
+    .write = tty_write,
+    .ioctl = console_ioctl
 };
 
 void console_init(void) {

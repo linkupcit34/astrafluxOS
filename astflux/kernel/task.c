@@ -7,6 +7,7 @@
 #include "lib/string.h"
 #include "lib/spinlock.h"
 #include "lib/io.h"
+#include "drivers/timer.h"
 
 static task_t* current_task = NULL;
 static task_t* task_list = NULL;
@@ -23,7 +24,7 @@ void tss_init() {
     uint64_t base = (uint64_t)&tss;
     uint32_t limit = sizeof(tss_t) - 1;
 
-    // Get the GDT entry for TSS (Entry 5, offset 40)
+    // Получить запись GDT для TSS (запись 5, смещение 40)
     uint8_t* gdt_ptr = (uint8_t*)&gdt64;
     uint8_t* tss_desc = &gdt_ptr[40];
 
@@ -55,10 +56,13 @@ void task_init() {
     current_task->signal_mask = 0;
     memset(current_task->signal_handlers, 0, sizeof(current_task->signal_handlers));
     strcpy(current_task->cwd, "/");
+    strcpy(current_task->name, "kernel");
     current_task->controlling_tty = NULL;
     current_task->stack_base = NULL; // Main stack is already set up
     current_task->pml4 = vmm_get_current_pml4();
     current_task->next = current_task; // Circular list
+    current_task->msg_wait.head = NULL;
+    current_task->msg_wait.tail = NULL;
     task_list = current_task;
     
     tss_init();
@@ -82,6 +86,16 @@ task_t* task_create(void (*entry)()) {
     new_task->pending_signals = 0;
     new_task->signal_mask = 0;
     memset(new_task->signal_handlers, 0, sizeof(new_task->signal_handlers));
+    new_task->msg_wait.head = NULL;
+    new_task->msg_wait.tail = NULL;
+    new_task->msg_count = 0;
+    new_task->msg_head = 0;
+    new_task->msg_tail = 0;
+    new_task->msg_wait.head = NULL;
+    new_task->msg_wait.tail = NULL;
+    new_task->msg_count = 0;
+    new_task->msg_head = 0;
+    new_task->msg_tail = 0;
     new_task->controlling_tty = NULL;
     
     // Allocate stack
@@ -175,6 +189,11 @@ task_t* task_create_user(uint64_t entry, uint64_t stack_top, uint64_t* pml4) {
     new_task->pending_signals = 0;
     new_task->signal_mask = 0;
     memset(new_task->signal_handlers, 0, sizeof(new_task->signal_handlers));
+    new_task->msg_wait.head = NULL;
+    new_task->msg_wait.tail = NULL;
+    new_task->msg_count = 0;
+    new_task->msg_head = 0;
+    new_task->msg_tail = 0;
 
     // We need a KERNEL stack for the task to store its context when it's not running
     void* kernel_stack = kmalloc(TASK_STACK_SIZE);
@@ -252,6 +271,11 @@ int task_fork(syscall_regs_t* regs) {
     memcpy(child->signal_handlers, parent->signal_handlers, sizeof(child->signal_handlers));
     strcpy(child->cwd, parent->cwd);
     child->controlling_tty = parent->controlling_tty;
+    child->msg_wait.head = NULL;
+    child->msg_wait.tail = NULL;
+    child->msg_count = 0;
+    child->msg_head = 0;
+    child->msg_tail = 0;
 
     // Clone address space using COW
     child->pml4 = vmm_clone_address_space(parent->pml4);
@@ -355,7 +379,8 @@ void task_sleep(wait_queue_t* queue) {
     }
     
     spin_unlock(&task_lock);
-    // cli() is still active, task_yield will do sti() if needed or next task will have it
+    // cli() всё ещё активен, task_yield сделает sti() при необходимости,
+    // или следующая задача получит управление с уже выставленным состоянием
     task_yield();
 }
 
@@ -382,15 +407,15 @@ void task_wakeup(wait_queue_t* queue) {
 uint64_t schedule(uint64_t current_rsp) {
     if (!current_task) return current_rsp;
     
-    // Save current task's stack pointer
+    // Сохранить указатель стека текущей задачи
     current_task->rsp = current_rsp;
     
     spin_lock(&task_lock);
-    // Pick next task (Round Robin)
+    // Выбрать следующую задачу (Round Robin)
     task_t* next = current_task->next;
     
-    // Skip tasks that are not ready to run
-    // We must ensure there is at least one READY/RUNNING task (the idle/main task)
+    // Пропустить задачи, которые не готовы к выполнению
+    // Должна существовать хотя бы одна READY/RUNNING задача (например, idle)
     while (next->state != TASK_READY && next->state != TASK_RUNNING) {
         next = next->next;
         if (next == current_task) break; // Should not happen if idle task exists
@@ -399,12 +424,12 @@ uint64_t schedule(uint64_t current_rsp) {
     current_task = next;
     spin_unlock(&task_lock);
     
-    // Update TSS with new task's kernel stack
+    // Обновить TSS новым ядровым стеком задачи
     if (current_task->kernel_rsp) {
         tss_set_stack(current_task->kernel_rsp);
     }
     
-    // Switch address space if necessary
+    // При необходимости переключить адресное пространство
     if (current_task->pml4) {
         vmm_switch_pml4(current_task->pml4);
     }
@@ -442,14 +467,14 @@ void task_exit(int code) {
     task_t* current = task_get_current();
     log_info("Task: Task %d exiting with code %d", current->id, code);
 
-    // 1. Close all FDs
+    // 1. Закрыть все файловые дескрипторы
     for (int i = 0; i < VFS_MAX_FILES; i++) {
         if (current->fd_table[i]) {
             vfs_close(i);
         }
     }
 
-    // 2. Reparent children to init (PID 1) or kernel (PID 0)
+    // 2. Перепривязать дочерние процессы к init (PID 1) или ядру (PID 0)
     task_t* init_task = task_find_by_id(1);
     if (!init_task) init_task = task_find_by_id(0);
 
@@ -466,11 +491,11 @@ void task_exit(int code) {
     }
     current->first_child = NULL;
 
-    // 3. Set state to ZOMBIE and store exit code
+    // 3. Перевести задачу в состояние ZOMBIE и сохранить код завершения
     current->exit_code = code;
     current->state = TASK_ZOMBIE;
 
-    // 4. Free address space if it's not the kernel one
+    // 4. Освободить адресное пространство, если это не ядровое
     if (current->pml4 && current->pml4 != vmm_get_kernel_pml4()) {
         uint64_t* pml4_to_free = current->pml4;
         current->pml4 = vmm_get_kernel_pml4();
@@ -478,7 +503,7 @@ void task_exit(int code) {
         vmm_destroy_address_space(pml4_to_free);
     }
 
-    // 5. Notify parent
+    // 5. Уведомить родителя
     if (current->parent) {
         current->parent->pending_signals |= (1 << SIGCHLD);
         if (current->parent->state == TASK_BLOCKED) {
@@ -487,15 +512,35 @@ void task_exit(int code) {
     }
     spin_unlock(&task_lock);
 
-    // 6. Yield forever
+    // 6. Бесконечно отдавать управление планировщику
     while(1) {
         task_yield();
     }
 }
 
 void task_yield() {
-    // Voluntary yield: trigger timer interrupt (vector 32)
+    // Добровольный yield: программно вызвать прерывание таймера (вектор 32)
     __asm__ volatile("int $32");
+}
+
+void task_sleep_ticks(uint64_t ticks_to_sleep) {
+    uint64_t start = timer_get_ticks();
+    uint64_t target = start + ticks_to_sleep;
+    while (timer_get_ticks() < target) {
+        task_yield();
+    }
+}
+
+void task_sleep_ms(uint64_t ms) {
+    uint32_t freq = timer_get_frequency();
+    if (freq == 0) {
+        return;
+    }
+    uint64_t ticks_to_sleep = (ms * freq + 999) / 1000;
+    if (ticks_to_sleep == 0) {
+        ticks_to_sleep = 1;
+    }
+    task_sleep_ticks(ticks_to_sleep);
 }
 
 task_t* task_get_current() {
@@ -547,6 +592,7 @@ int task_get_all_info(task_info_t* buf, int max_count) {
         buf[count].id = curr->id;
         buf[count].state = curr->state;
         buf[count].parent_id = curr->parent ? curr->parent->id : 0;
+        strncpy(buf[count].name, curr->name, 32);
         count++;
         curr = curr->next;
     } while (curr != task_list && count < max_count);
@@ -567,6 +613,26 @@ task_t* task_get_by_id(uint32_t id) {
     task_t* curr = start;
     do {
         if (curr->id == id) {
+            spin_unlock(&task_lock);
+            return curr;
+        }
+        curr = curr->next;
+    } while (curr != start);
+    spin_unlock(&task_lock);
+    return NULL;
+}
+
+task_t* task_get_by_name(const char* name) {
+    cli();
+    spin_lock(&task_lock);
+    task_t* start = task_list;
+    if (!start) {
+        spin_unlock(&task_lock);
+        return NULL;
+    }
+    task_t* curr = start;
+    do {
+        if (strcmp(curr->name, name) == 0) {
             spin_unlock(&task_lock);
             return curr;
         }
@@ -626,6 +692,33 @@ int task_wait(int pid, int* status) {
         spin_unlock(&task_lock);
         task_yield();
     }
+}
+
+int task_msg_send_kernel(uint32_t dest_pid, ipc_msg_t* msg) {
+    task_t* target = task_get_by_id(dest_pid);
+    if (!target) return -1;
+
+    // In IRQ, we must use spin_trylock or be very careful.
+    // However, task_get_by_id already holds task_lock.
+    // Wait, task_get_by_id releases the lock before returning.
+    // So we need to re-acquire it or change how it works.
+    
+    cli();
+    spin_lock(&task_lock);
+    if (target->msg_count >= MAX_TASK_MESSAGES) {
+        spin_unlock(&task_lock);
+        sti();
+        return -2;
+    }
+
+    target->msg_queue[target->msg_tail] = *msg;
+    target->msg_tail = (target->msg_tail + 1) % MAX_TASK_MESSAGES;
+    target->msg_count++;
+
+    task_wakeup(&target->msg_wait);
+    spin_unlock(&task_lock);
+    sti();
+    return 0;
 }
 
 void task_switch_to_user(void (*entry)()) {

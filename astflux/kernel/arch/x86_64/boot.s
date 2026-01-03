@@ -1,10 +1,37 @@
 .section .mboot, "a"
-.align 4
+.align 8
 multiboot_header:
-    .long 0x1BADB002                /* magic */
-    .long 0x00000003                /* flags: ALIGN + MEMINFO */
-    .long -(0x1BADB002 + 0x00000003) /* checksum */
+    /* Multiboot 2 header */
+    .long 0xe85250d6                /* magic */
+    .long 0                         /* architecture: 32-bit (protected) mode of i386 */
+    .long multiboot_header_end - multiboot_header /* header_length */
+    .long -(0xe85250d6 + 0 + (multiboot_header_end - multiboot_header)) /* checksum */
+
+    /* Multiboot 2 framebuffer tag */
+    .align 8
+    .short 5                        /* type: framebuffer */
+    .short 0                        /* flags: 0 */
+    .long 20                        /* size: 20 */
+    .long 1024                      /* width */
+    .long 768                       /* height */
+    .long 32                        /* depth */
+
+    /* Multiboot 2 tags end */
+    .align 8
+    .short 0, 0                     /* type: end, flags: 0 */
+    .long 8                         /* size: 8 */
+multiboot_header_end:
+
 .align 4
+multiboot1_header:
+    .long 0x1BADB002                /* magic */
+    .long 0x00000807                /* flags: ALIGN + MEMINFO + VIDEO + GRAPHICS */
+    .long -(0x1BADB002 + 0x00000807) /* checksum */
+    .long 0, 0, 0, 0, 0             /* header_addr, load_addr, load_end_addr, bss_end_addr, entry_addr */
+    .long 0                         /* mode_type: 0 = linear */
+    .long 1024                      /* width */
+    .long 768                       /* height */
+    .long 32                        /* depth */
 
 .section .text
 .code32
@@ -19,9 +46,8 @@ multiboot_header:
 
 _start:
     cli
-    /* Save multiboot info in safe registers */
-    mov %eax, %esi              /* magic -> esi */
-    mov %ebx, %ebp              /* addr -> ebp */
+    mov %eax, %ebp
+    mov %ebx, %esi
 
     debug_char 'A'
     
@@ -36,12 +62,6 @@ _start:
 
     /* Setup stack */
     mov $stack_top, %esp
-
-    /* Save multiboot info for 64-bit mode (as 8-byte values on stack) */
-    push $0
-    push %ebp /* addr */
-    push $0
-    push %esi /* magic */
 
     debug_char 'M'
     
@@ -68,12 +88,10 @@ _start:
 
 .code64
 kernel_entry:
-    /* Pop multiboot info into RDI and RSI (SysV ABI) */
-    /* Note: we pushed two 32-bit values. In 64-bit mode, pop %rdi will pop 8 bytes.
-       Since we are in a little-endian system and the stack grows down,
-       the first pop will get the last pushed value. */
-    pop %rdi /* magic */
-    pop %rsi /* addr */
+    /* Move multiboot info to RDI and RSI (SysV ABI) */
+    mov %ebp, %edi
+    mov %esi, %esi
+
     mov $0x10, %ax
     mov %ax, %ds
     mov %ax, %es
@@ -82,7 +100,7 @@ kernel_entry:
     mov %ax, %ss
 
     /* Call kernel_main */
-    /* Arguments already in RDI and RSI from _start */
+    /* Arguments already in RDI and RSI */
     call kernel_main
 
     hlt
@@ -211,6 +229,9 @@ error:
     movb %al, 10(%ebx)           /* code */
     hlt
 
+.section .data
+.align 8
+
 .section .bss
 .align 4096
 p4_table:
@@ -227,8 +248,10 @@ stack_top:
 .align 8
 gdt64_boot:
     .quad 0 /* zero entry */
-    .quad (1<<43) | (1<<44) | (1<<47) | (1<<53) /* code segment (0x08) */
-    .quad (1<<44) | (1<<47) | (1<<41)           /* data segment (0x10) */
+    .quad (1<<43) | (1<<44) | (1<<47) | (1<<53) /* kernel code segment (0x08) */
+    .quad (1<<44) | (1<<47) | (1<<41)           /* kernel data segment (0x10) */
+    .quad (1<<44) | (1<<47) | (1<<41) | (3<<45) /* user data segment (0x18) DPL=3 */
+    .quad (1<<43) | (1<<44) | (1<<47) | (1<<53) | (3<<45) /* user code segment (0x20) DPL=3 */
 gdt64_ptr_boot:
     .short . - gdt64_boot - 1
     .long gdt64_boot
