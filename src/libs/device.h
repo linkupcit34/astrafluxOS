@@ -62,6 +62,7 @@ enum virt_class_codes{
 
 enum virt_display_subclass{
     VIRT_DISPLAY_VGATEXT                     = 0x0,
+    VIRT_DISPLAY_VGA                         = 0x1,
 };
 
 enum virt_storage_subclass{

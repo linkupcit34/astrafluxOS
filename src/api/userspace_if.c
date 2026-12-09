@@ -98,3 +98,37 @@ void sys_set_display_cursor_pos_x(struct registers_struct* args, struct register
 void sys_set_display_cursor_pos_y(struct registers_struct* args, struct registers_struct* result){
     _set_display_cursor_pos_x(result->ebx, result->ecx);
 }
+
+void sys_gfx_set_pixel(struct registers_struct* args, struct registers_struct* result){
+    _gfx_set_pixel(((args->ebx) & 0xFFFF), ((args->ecx) & 0xFFFF), ((args->edx) & 0xFF), args->esi);
+}
+
+void sys_gfx_draw_line(struct registers_struct* args, struct registers_struct* result){
+    _gfx_draw_line(((args->ebx) & 0xFFFF), ((args->ecx) & 0xFFFF), ((args->edx) & 0xFFFF), ((args->esi) & 0xFFFF), ((args->edi) & 0xFF), 0);
+}
+
+void sys_gfx_draw_rect(struct registers_struct* args, struct registers_struct* result){
+    _gfx_draw_rect(((args->ebx) & 0xFFFF), ((args->ecx) & 0xFFFF), ((args->edx) & 0xFFFF), ((args->esi) & 0xFFFF), ((args->edi) & 0xFF), 0);
+}
+
+void sys_gfx_fill_rect(struct registers_struct* args, struct registers_struct* result){
+    _gfx_fill_rect(((args->ebx) & 0xFFFF), ((args->ecx) & 0xFFFF), ((args->edx) & 0xFFFF), ((args->esi) & 0xFFFF), ((args->edi) & 0xFF), 0);
+}
+
+void sys_gfx_clear(struct registers_struct* args, struct registers_struct* result){
+    _gfx_clear((args->ebx) & 0xFF, 0);
+}
+
+void sys_gfx_set_mode(struct registers_struct* args, struct registers_struct* result){
+    _gfx_set_mode((args->ebx) & 0xFF, 0);
+}
+
+void sys_mouse_get_pos(struct registers_struct* args, struct registers_struct* result){
+    static signed char pos[2];
+    _mouse_get_position(pos, 0);
+    result->eax = (unsigned int)pos;
+}
+
+void sys_mouse_get_buttons(struct registers_struct* args, struct registers_struct* result){
+    result->eax = (unsigned int)_mouse_get_buttons(0);
+}

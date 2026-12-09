@@ -47,4 +47,20 @@ void sys_set_display_cursor_pos_x(struct registers_struct* args, struct register
 
 void sys_set_display_cursor_pos_y(struct registers_struct* args, struct registers_struct* result);
 
+void sys_gfx_set_pixel(struct registers_struct* args, struct registers_struct* result);
+
+void sys_gfx_draw_line(struct registers_struct* args, struct registers_struct* result);
+
+void sys_gfx_draw_rect(struct registers_struct* args, struct registers_struct* result);
+
+void sys_gfx_fill_rect(struct registers_struct* args, struct registers_struct* result);
+
+void sys_gfx_clear(struct registers_struct* args, struct registers_struct* result);
+
+void sys_gfx_set_mode(struct registers_struct* args, struct registers_struct* result);
+
+void sys_mouse_get_pos(struct registers_struct* args, struct registers_struct* result);
+
+void sys_mouse_get_buttons(struct registers_struct* args, struct registers_struct* result);
+
 #endif

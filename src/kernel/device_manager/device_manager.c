@@ -176,6 +176,14 @@ void devman_find_virtual_devices(){
         .subclass = VIRT_DISPLAY_VGATEXT,
     };
     devman_register_device(&dev_display);
+
+    // display vga graphics mode
+    struct dev_info dev_gfx = {
+        .con_type = DEV_TYPE_VIRT,
+        .classcode = VIRT_DISPLAY_CONTROLLER,
+        .subclass = VIRT_DISPLAY_VGA,
+    };
+    devman_register_device(&dev_gfx);
 }
 
 void devman_find_legacy_devices(){
@@ -193,6 +201,14 @@ void devman_find_legacy_devices(){
         .subclass = LEG_PS2_keyboard,
     };
     devman_register_device(&dev_keyb);
+
+    // ps/2 mouse
+    struct dev_info dev_mouse = {
+        .con_type = DEV_TYPE_LEG,
+        .classcode = LEG_PS2,
+        .subclass = LEG_PS2_mouse,
+    };
+    devman_register_device(&dev_mouse);
 }
 
 unsigned int devman_find_devices(){

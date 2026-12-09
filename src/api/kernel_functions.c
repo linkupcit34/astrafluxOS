@@ -111,3 +111,77 @@ int _mbr_register_disk(struct dev_info* disk_dev){
         return driver_mbr_register_disk(mbr, disk_dev);
     }
 }
+
+void _gfx_set_pixel(unsigned short x, unsigned short y, unsigned char color, unsigned int device_index){
+    struct dev_info* devices = devman_get_devices();
+    struct dev_info* device = &devices[device_index];
+
+    void (*driver_gfx_set_pixel)(struct dev_info*, unsigned short, unsigned short, unsigned char) = (void (*)(struct dev_info*, unsigned short, unsigned short, unsigned char))(device->driver->funcs[GFX_SET_PIXEL]);
+
+    driver_gfx_set_pixel(device, x, y, color);
+}
+
+void _gfx_draw_line(unsigned short x1, unsigned short y1, unsigned short x2, unsigned short y2, unsigned char color, unsigned int device_index){
+    struct dev_info* devices = devman_get_devices();
+    struct dev_info* device = &devices[device_index];
+
+    void (*driver_gfx_draw_line)(struct dev_info*, unsigned short, unsigned short, unsigned short, unsigned short, unsigned char) = (void (*)(struct dev_info*, unsigned short, unsigned short, unsigned short, unsigned short, unsigned char))(device->driver->funcs[GFX_DRAW_LINE]);
+
+    driver_gfx_draw_line(device, x1, y1, x2, y2, color);
+}
+
+void _gfx_draw_rect(unsigned short x, unsigned short y, unsigned short w, unsigned short h, unsigned char color, unsigned int device_index){
+    struct dev_info* devices = devman_get_devices();
+    struct dev_info* device = &devices[device_index];
+
+    void (*driver_gfx_draw_rect)(struct dev_info*, unsigned short, unsigned short, unsigned short, unsigned short, unsigned char) = (void (*)(struct dev_info*, unsigned short, unsigned short, unsigned short, unsigned short, unsigned char))(device->driver->funcs[GFX_DRAW_RECT]);
+
+    driver_gfx_draw_rect(device, x, y, w, h, color);
+}
+
+void _gfx_fill_rect(unsigned short x, unsigned short y, unsigned short w, unsigned short h, unsigned char color, unsigned int device_index){
+    struct dev_info* devices = devman_get_devices();
+    struct dev_info* device = &devices[device_index];
+
+    void (*driver_gfx_fill_rect)(struct dev_info*, unsigned short, unsigned short, unsigned short, unsigned short, unsigned char) = (void (*)(struct dev_info*, unsigned short, unsigned short, unsigned short, unsigned short, unsigned char))(device->driver->funcs[GFX_FILL_RECT]);
+
+    driver_gfx_fill_rect(device, x, y, w, h, color);
+}
+
+void _gfx_clear(unsigned char color, unsigned int device_index){
+    struct dev_info* devices = devman_get_devices();
+    struct dev_info* device = &devices[device_index];
+
+    void (*driver_gfx_clear)(struct dev_info*, unsigned char) = (void (*)(struct dev_info*, unsigned char))(device->driver->funcs[GFX_CLEAR]);
+
+    driver_gfx_clear(device, color);
+}
+
+void _gfx_set_mode(unsigned char mode, unsigned int device_index){
+    struct dev_info* devices = devman_get_devices();
+    struct dev_info* device = &devices[device_index];
+
+    void (*driver_gfx_set_mode)(struct dev_info*, unsigned char) = (void (*)(struct dev_info*, unsigned char))(device->driver->funcs[GFX_SET_MODE]);
+
+    driver_gfx_set_mode(device, mode);
+}
+
+void _mouse_get_position(signed char* pos, unsigned int device_index){
+    struct dev_info* devices = devman_get_devices();
+    struct dev_info* device = &devices[device_index];
+
+    void* (*driver_mouse_get_position)(struct dev_info*) = (void* (*)(struct dev_info*))(device->driver->funcs[MOUSE_GET_POSITION]);
+
+    signed char* mouse_pos = (signed char*)driver_mouse_get_position(device);
+    pos[0] = mouse_pos[0];
+    pos[1] = mouse_pos[1];
+}
+
+unsigned char _mouse_get_buttons(unsigned int device_index){
+    struct dev_info* devices = devman_get_devices();
+    struct dev_info* device = &devices[device_index];
+
+    unsigned char (*driver_mouse_get_buttons)(struct dev_info*) = (unsigned char (*)(struct dev_info*))(device->driver->funcs[MOUSE_GET_BUTTONS]);
+
+    return driver_mouse_get_buttons(device);
+}

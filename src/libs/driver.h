@@ -54,4 +54,19 @@ enum dfunctype_virt_pci{
     PCI_CONF_SET_COMMAND
 };
 
+enum dfunctype_virt_gfx{
+    GFX_SET_PIXEL,
+    GFX_DRAW_LINE,
+    GFX_DRAW_RECT,
+    GFX_FILL_RECT,
+    GFX_CLEAR,
+    GFX_SET_MODE
+};
+
+enum dfunctype_leg_ps2_mouse{
+    MOUSE_GET_POSITION,
+    MOUSE_GET_BUTTONS,
+    MOUSE_GET_BUFFER
+};
+
 #endif

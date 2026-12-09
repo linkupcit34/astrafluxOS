@@ -8,6 +8,8 @@
 #include "pit/pit.h"
 #include "keyboard/keyboard.h"
 #include "display/display.h"
+#include "gfx/gfx.h"
+#include "mouse/mouse.h"
 #include "ata/ata.h"
 #include "ata_drive/ata_drive.h"
 #include "mbr/mbr.h"
@@ -18,7 +20,9 @@
     X(pci_driver, "pci.c", DEV_PCI, 0, 0, 0, pci_init, pci_funcs) \
     X(pit_driver, "pit.c", DEV_TYPE_LEG, LEG_PIT, 0, 0, pit_init, pit_funcs) \
     X(keyboard_driver, "keyboard.c", DEV_TYPE_LEG, LEG_PS2, LEG_PS2_keyboard, 0, keyboard_init, keyboard_funcs) \
+    X(mouse_driver, "mouse.c", DEV_TYPE_LEG, LEG_PS2, LEG_PS2_mouse, 0, mouse_init, mouse_funcs) \
     X(display_driver, "display.c", DEV_TYPE_VIRT, VIRT_DISPLAY_CONTROLLER, VIRT_DISPLAY_VGATEXT, 0, display_init, display_funcs) \
+    X(gfx_driver, "gfx.c", DEV_TYPE_VIRT, VIRT_DISPLAY_CONTROLLER, VIRT_DISPLAY_VGA, 0, gfx_init, gfx_funcs) \
     X(ata_driver, "ata.c", DEV_TYPE_PCI, STORAGE_CONTROLLER, STORAGE_IDE_CONTROLLER, ata_probe, ata_init, ata_funcs) \
     X(ata_drive_driver, "ata_drive.c", DEV_TYPE_VIRT, VIRT_STORAGE_CONTROLLER, VIRT_STORAGE_ATA_DRIVE, ata_drive_probe, ata_drive_init, ata_drive_funcs) \
     X(mbr_driver, "mbr.c", DEV_TYPE_VIRT, VIRT_MBR, 0, 0, mbr_init, mbr_funcs) \

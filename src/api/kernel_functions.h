@@ -34,6 +34,22 @@ struct pci_status_register _pci_config_get_status(unsigned int bus, unsigned int
 
 void _pci_config_set_command(unsigned int bus, unsigned int dev, unsigned int func, struct pci_command_register cmd, unsigned int device_index);
 
+void _gfx_set_pixel(unsigned short x, unsigned short y, unsigned char color, unsigned int device_index);
+
+void _gfx_draw_line(unsigned short x1, unsigned short y1, unsigned short x2, unsigned short y2, unsigned char color, unsigned int device_index);
+
+void _gfx_draw_rect(unsigned short x, unsigned short y, unsigned short w, unsigned short h, unsigned char color, unsigned int device_index);
+
+void _gfx_fill_rect(unsigned short x, unsigned short y, unsigned short w, unsigned short h, unsigned char color, unsigned int device_index);
+
+void _gfx_clear(unsigned char color, unsigned int device_index);
+
+void _gfx_set_mode(unsigned char mode, unsigned int device_index);
+
+void _mouse_get_position(signed char* pos, unsigned int device_index);
+
+unsigned char _mouse_get_buttons(unsigned int device_index);
+
 #include "general_functions.h"
 
 #include "../kernel/driver_manager/driver_manager.h"

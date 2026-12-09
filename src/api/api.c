@@ -104,6 +104,38 @@ void api_handler(){
             sys_get_device_info(&args, &result);
             break;
 
+        case 0x20:
+            sys_gfx_set_pixel(&args, &result);
+            break;
+
+        case 0x21:
+            sys_gfx_draw_line(&args, &result);
+            break;
+
+        case 0x22:
+            sys_gfx_draw_rect(&args, &result);
+            break;
+
+        case 0x23:
+            sys_gfx_fill_rect(&args, &result);
+            break;
+
+        case 0x24:
+            sys_gfx_clear(&args, &result);
+            break;
+
+        case 0x25:
+            sys_gfx_set_mode(&args, &result);
+            break;
+
+        case 0x30:
+            sys_mouse_get_pos(&args, &result);
+            break;
+
+        case 0x31:
+            sys_mouse_get_buttons(&args, &result);
+            break;
+
     }
 
     outb(0x20, 0x20); // Обработали прерывание (системный вызов)

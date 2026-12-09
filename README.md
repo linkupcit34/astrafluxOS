@@ -1,7 +1,9 @@
-# KOSM OS
-**K**inetic **O**pen **S**tructure **M**inimal **O**peration **S**ystem — *динамичная, открытая, структурированная, минималистичная операционная система, написанная на C + ASM*
+# AstraFlux OS
+**A**stra **Fl**ux **O**pen **S**tructure **U**nified **X** — *динамичная, открытая, структурированная, минималистичная операционная система с графической оболочкой, написанная на C + ASM*
 
-**Текущая версия:** `0.3.1`
+**Текущая версия:** `0.4.0`
+
+**Репозиторий:** https://github.com/linkupcit34/astrafluxOS
 
 <p align="center">
   <img src="docs/logo_outline.svg" width="250"/>
@@ -10,6 +12,21 @@
 **[🕒 Список изменений](CHANGELOG.md)**
 
 **📄 [Документация](docs/README.md)**
+
+## 🎯 Источники вдохновения (GitHub)
+
+Для создания красивой анимированной графической оболочки можно взять за основу следующие открытые проекты:
+
+| Проект | Описание | Ссылка |
+|--------|----------|--------|
+| ToaruOS | Полноценная ОС с графической оболочкой, оконным менеджером и приложениями на C | https://github.com/klange/toaruos |
+| SerenityOS | ОС с классическим GUI, собственным веб-браузером и темной темой | https://github.com/SerenityOS/serenity |
+| Haiku | Наследие BeOS с отполированным интерфейсом и графическим сервером | https://github.com/haiku/haiku |
+| KolibriOS | Минималистичная ОС на ассемблере с графическим интерфейсом | https://github.com/kolibrios |
+| MenuetOS | ОС на чистом ассемблере с GUI | https://github.com/kolibrios/menuetos |
+| RedoxOS | ОС на Rust с микроядерной архитектурой и графическим сервером Orbital | https://github.com/redox-os/redox |
+
+Эти проекты можно использовать как reference для отрисовки окон, анимаций, виджетов и тем оформления.
 
 ## ⚡️ Основные возможности
 - Загрузчик GRUB
@@ -20,21 +37,40 @@
 - Драйвер PCI
 - Поиск и идентификация устройств
 - Поиск подходящего драйвера для устройства
+- Графический режим VGA (320x200x256)
+- Драйвер мыши PS/2
+- Оконная система с отрисовкой окон
+- Рабочий стол с панелью задач
+- Графические системные вызовы (рисование пикселей, линий, прямоугольников)
+- Приложения: терминал, файловый менеджер, текстовый редактор, настройки
 
 ## 🌳 Структура проекта
 - [src/](src/) -
   здесь хранится исходный код ОС
   - [src/api/](src/api/) - 
   API
-  - [src/drivers/](src/drivers/) -
-  драйвера
-  - [src/kernel/](src/kernel/) -
-  точка входа, инструменты ядра
-  - [src/libs/](src/libs/)  -
-  вспомогательные библиотеки
+- [src/drivers/](src/drivers/) - драйвера
+  - [src/drivers/display/](src/drivers/display/) - драйвер VGA текстового режима
+  - [src/drivers/gfx/](src/drivers/gfx/) - драйвер VGA графического режима (320x200x256)
+  - [src/drivers/mouse/](src/drivers/mouse/) - драйвер мыши PS/2
+  - [src/drivers/keyboard/](src/drivers/keyboard/) - драйвер клавиатуры PS/2
+  - [src/drivers/ata/](src/drivers/ata/) - драйвер ATA диска
+  - [src/drivers/ata_drive/](src/drivers/ata_drive/) - драйвер диска
+  - [src/drivers/pit/](src/drivers/pit/) - драйвер таймера PIT
+  - [src/drivers/pci/](src/drivers/pci/) - драйвер PCI
+  - [src/drivers/mbr/](src/drivers/mbr/) - драйвер MBR
+  - [src/drivers/fat/](src/drivers/fat/) - драйвер FAT12
+- [src/kernel/](src/kernel/) - точка входа, инструменты ядра
+  - [src/kernel/gui_manager/](src/kernel/gui_manager/) - менеджер графического интерфейса
+- [src/libs/](src/libs/) - вспомогательные библиотеки
+  - [src/libs/window.c](src/libs/window.c) - библиотека окон
+  - [src/libs/gui.c](src/libs/gui.c) - библиотека графического интерфейса
 
-- [programs/](programs/)  -
-  исходный код программ ОС
+- [programs/](programs/) - исходный код программ ОС
+  - [programs/terminal/](programs/terminal/) - терминал
+  - [programs/file_manager/](programs/file_manager/) - файловый менеджер
+  - [programs/text_editor/](programs/text_editor/) - текстовый редактор
+  - [programs/settings/](programs/settings/) - настройки
 
 - [docs/](docs/) - 
   документация
